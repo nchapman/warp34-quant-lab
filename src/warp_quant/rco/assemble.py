@@ -550,6 +550,9 @@ def _assemble_rco_checkpoint_into(
 
     option_counts = {opt["name"]: sum(1 for c in choices if int(c) == idx) for idx, opt in enumerate(options)}
     eligible_bytes = sum(int(manifest["costs"][g_idx][int(c)]) for g_idx, c in enumerate(choices))
+    from warp_quant.ternary.packing import summarize_ternary_allocation
+
+    tern_stats = summarize_ternary_allocation(manifest, candidates, choices)
     receipt = {
         "schema_version": 1,
         "allocation_name": allocation_name,
@@ -559,6 +562,11 @@ def _assemble_rco_checkpoint_into(
         "eligible_text_bytes": eligible_bytes,
         "total_safetensors_bytes": total_bytes,
     }
+    if tern_stats is not None:
+        runtime_dir = output_dir / "runtime"
+        runtime_dir.mkdir(parents=True, exist_ok=True)
+        (runtime_dir / "ternary_bitcos_stats.json").write_text(json.dumps(tern_stats, indent=2) + "\n")
+        receipt["ternary_summary"] = {k: v for k, v in tern_stats.items() if k != "matrices"}
     if code_offsets:
         receipt["code_offsets"] = code_offsets
     if w8_head_tensors:

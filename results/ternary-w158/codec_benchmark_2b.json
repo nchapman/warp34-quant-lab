@@ -1,0 +1,72 @@
+{
+  "model": "Qwen/Qwen3.5-2B",
+  "bank": "out/ternary-2b/p0_hgptq_w158_g128_h64/bank",
+  "option": "w158_g128_h64",
+  "matrices_verified": 150,
+  "total_weights": 1371537408,
+  "overall_zero_density": 0.438763,
+  "codecs": {
+    "flat_2bit": {
+      "exact_roundtrip_matrices": 150,
+      "total_bytes": 364314624,
+      "total_mib": 347.438,
+      "effective_bpw_with_scales": 2.125,
+      "savings_vs_flat_2bit_pct": 0.0,
+      "cpu_pack_s": 2.942,
+      "cpu_unpack_s": 1.127
+    },
+    "five_trit": {
+      "exact_roundtrip_matrices": 150,
+      "total_bytes": 300023808,
+      "total_mib": 286.125,
+      "effective_bpw_with_scales": 1.75,
+      "savings_vs_flat_2bit_pct": 17.647,
+      "cpu_pack_s": 2.138,
+      "cpu_unpack_s": 1.934
+    },
+    "bitcos": {
+      "exact_roundtrip_matrices": 150,
+      "total_bytes": 291378644,
+      "total_mib": 277.88,
+      "effective_bpw_with_scales": 1.699574,
+      "savings_vs_flat_2bit_pct": 20.02,
+      "cpu_pack_s": 5.96,
+      "cpu_unpack_s": 3.944
+    },
+    "tile_bitcos": {
+      "exact_roundtrip_matrices": 150,
+      "total_bytes": 293070040,
+      "total_mib": 279.493,
+      "effective_bpw_with_scales": 1.70944,
+      "savings_vs_flat_2bit_pct": 19.556,
+      "cpu_pack_s": 7.716,
+      "cpu_unpack_s": 5.113
+    }
+  },
+  "by_module_family": {
+    "linear_attn": {
+      "matrices": 54,
+      "weights": 377487360,
+      "zeros": 165180475,
+      "tile_bitcos_bytes": 80717128,
+      "zero_density": 0.437579,
+      "tile_bitcos_bpw": 1.710619
+    },
+    "mlp": {
+      "matrices": 72,
+      "weights": 905969664,
+      "zeros": 398462988,
+      "tile_bitcos_bytes": 193468164,
+      "zero_density": 0.439819,
+      "tile_bitcos_bpw": 1.708385
+    },
+    "self_attn": {
+      "matrices": 24,
+      "weights": 88080384,
+      "zeros": 38136207,
+      "tile_bitcos_bytes": 18884748,
+      "zero_density": 0.43297,
+      "tile_bitcos_bpw": 1.715228
+    }
+  }
+}

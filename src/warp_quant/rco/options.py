@@ -16,8 +16,17 @@ class QuantOption:
     mse_scale: bool = True
     actorder: str | None = "weight"
     code_offset: float = 0.0
+    ternary: bool = False
 
     def validate(self) -> None:
+        if self.ternary and self.num_bits != 2:
+            raise ValueError(
+                f"Ternary QuantOption {self.name} requires carrier num_bits=2, got {self.num_bits}"
+            )
+        if self.ternary and self.code_offset != 0.0:
+            raise ValueError(
+                f"Ternary QuantOption {self.name} requires code_offset=0.0, got {self.code_offset}"
+            )
         if self.num_bits not in (2, 3, 4, 8):
             raise ValueError(f"Unsupported num_bits={self.num_bits} in {self.name}")
         if self.group_size <= 0 or (self.group_size & (self.group_size - 1)) != 0:
@@ -28,11 +37,23 @@ class QuantOption:
             raise ValueError(f"code_offset must be in [-1.0, 1.0], got {self.code_offset}")
 
     @property
+    def qmin(self) -> int:
+        return -1 if self.ternary else -(1 << (self.num_bits - 1))
+
+    @property
+    def qmax(self) -> int:
+        return 1 if self.ternary else (1 << (self.num_bits - 1)) - 1
+
+    @property
     def bpw(self) -> float:
-        return float(self.num_bits) + 16.0 / float(self.group_size)
+        base_bits = 1.585 if self.ternary else float(self.num_bits)
+        return base_bits + 16.0 / float(self.group_size)
 
 
 OPTIONS: dict[str, QuantOption] = {
+    "w158_g32": QuantOption("w158_g32", num_bits=2, group_size=32, ternary=True),
+    "w158_g64": QuantOption("w158_g64", num_bits=2, group_size=64, ternary=True),
+    "w158_g128": QuantOption("w158_g128", num_bits=2, group_size=128, ternary=True),
     "w2_g64": QuantOption("w2_g64", num_bits=2, group_size=64),
     "w2_g64_sym": QuantOption("w2_g64_sym", num_bits=2, group_size=64, code_offset=0.5),
     "w2_g128": QuantOption("w2_g128", num_bits=2, group_size=128),
@@ -44,7 +65,7 @@ OPTIONS: dict[str, QuantOption] = {
     "w8_g128": QuantOption("w8_g128", num_bits=8, group_size=128),
 }
 
-_SPEC_RE = re.compile(r"^w([248])_g(\d+)(_sym)?$")
+_SPEC_RE = re.compile(r"^w(158|[248])_g(\d+)(_sym)?$")
 
 
 def resolve_option(spec: str | QuantOption) -> QuantOption:
@@ -56,13 +77,17 @@ def resolve_option(spec: str | QuantOption) -> QuantOption:
     m = _SPEC_RE.match(spec)
     if not m:
         raise ValueError(
-            f"Unknown QuantOption spec '{spec}' (expected e.g. 'w2_g64', 'w2_g64_sym', 'w4_g64', 'w8_g64')"
+            f"Unknown QuantOption spec '{spec}' (expected e.g. 'w158_g64', 'w158_g128', 'w2_g64', 'w4_g64', 'w8_g64')"
         )
+    is_ternary = m.group(1) == "158"
+    if is_ternary and m.group(3):
+        raise ValueError(f"Ternary option '{spec}' is already symmetric; drop '_sym'")
     opt = QuantOption(
         name=spec,
-        num_bits=int(m.group(1)),
+        num_bits=2 if is_ternary else int(m.group(1)),
         group_size=int(m.group(2)),
         code_offset=0.5 if m.group(3) else 0.0,
+        ternary=is_ternary,
     )
     opt.validate()
     return opt
@@ -88,15 +113,38 @@ def find_mse_scale(
     grid_points: int = 81,
     *,
     code_offset: float = 0.0,
+    ternary: bool = False,
 ) -> torch.Tensor:
-    """Vectorized MSE clipping search for signed integer grid [-2^(b-1), 2^(b-1)-1] (+ optional code_offset)."""
+    """Vectorized MSE clipping search for signed integer grid [-2^(b-1), 2^(b-1)-1] (or {-1,0,+1} when ternary)."""
     n_out, k_in = w_f32.shape
     if k_in % group_size != 0:
         raise ValueError(f"in_features={k_in} not divisible by group_size={group_size}")
     grouped = w_f32.view(n_out, k_in // group_size, group_size)
+    amax = grouped.abs().amax(dim=-1)
+    if ternary:
+        if code_offset != 0.0:
+            raise ValueError(f"ternary MSE scale search requires code_offset=0.0, got {code_offset}")
+        # Exact Max-Lloyd ternary search: sweep deadzone threshold tau = r * amax, assign {-1, 0, +1},
+        # and solve exact closed-form least-squares BF16 scale s* = sum(|w_i| for |w_i| > tau) / nnz.
+        best_scale = (amax * 0.5).clamp(min=1e-7).to(torch.bfloat16).float()
+        best_err = torch.full_like(best_scale, float("inf"))
+        n_pts = max(grid_points, 101)
+        for r in torch.linspace(0.05, 0.90, n_pts, device=w_f32.device, dtype=torch.float32):
+            tau = (amax * r).unsqueeze(-1)
+            c_int = torch.where(grouped > tau, 1.0, torch.where(grouped < -tau, -1.0, 0.0))
+            nnz = c_int.abs().sum(dim=-1).clamp(min=1.0)
+            s_ls = ((grouped * c_int).sum(dim=-1) / nnz).clamp(min=1e-7).to(torch.bfloat16).float()
+            # Re-quantize with the actual BF16 scale so Voronoi boundaries match `round(w / s_bf16)`
+            c_rt = torch.clamp(torch.round(grouped / s_ls.unsqueeze(-1)), -1.0, 1.0)
+            q = c_rt * s_ls.unsqueeze(-1)
+            err = (grouped - q).square().sum(dim=-1)
+            mask = err < best_err
+            best_err = torch.where(mask, err, best_err)
+            best_scale = torch.where(mask, s_ls, best_scale)
+        return best_scale.to(torch.bfloat16)
+
     qmin = -(1 << (num_bits - 1))
     qmax = (1 << (num_bits - 1)) - 1
-    amax = grouped.abs().amax(dim=-1)
     max_level = max(abs(qmin + code_offset), abs(qmax + code_offset))
     denom = float(qmax + code_offset) if num_bits > 2 else max(max_level, 1.5)
     base_scale = (amax / denom).clamp(min=1e-7)
@@ -139,12 +187,13 @@ def refine_hessian_cd(
     passes: int = 4,
     dampening_frac: float = 0.01,
     code_offset: float = 0.0,
+    ternary: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Gauss-Seidel coordinate descent over group scales and integer codes on Tr((W - Q) H (W - Q)^T)."""
     if passes <= 0:
         return codes, scales
-    qmin = -(1 << (num_bits - 1))
-    qmax = (1 << (num_bits - 1)) - 1
+    qmin = -1 if ternary else -(1 << (num_bits - 1))
+    qmax = 1 if ternary else (1 << (num_bits - 1)) - 1
     w_f = weight_f32.detach().float()
     h_f = norm_hessian.detach().float().clone()
     diag_mean = h_f.diagonal().mean().clamp(min=1e-12)
@@ -224,12 +273,13 @@ def refine_hessian_cd_3d(
     *,
     passes: int = 2,
     dampening_frac: float = 0.01,
+    ternary: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Batched 3D Gauss-Seidel coordinate descent for per-expert weights [E, N, K] and Hessians [E, K, K]."""
     if passes <= 0:
         return codes_3d, scales_3d
-    qmin = -(1 << (num_bits - 1))
-    qmax = (1 << (num_bits - 1)) - 1
+    qmin = -1 if ternary else -(1 << (num_bits - 1))
+    qmax = 1 if ternary else (1 << (num_bits - 1)) - 1
     w_f = weights_3d_f32.detach().float()
     h_f = norm_hessians_3d.detach().float().clone()
     num_exp, n_out, k_in = w_f.shape
@@ -307,11 +357,12 @@ def _cholesky_gptq_with_offset(
     actorder: str | None,
     blocksize: int,
     dampening_frac: float,
+    ternary: bool = False,
 ) -> tuple[torch.Tensor, float]:
-    """Exact block Cholesky GPTQ supporting non-zero half-integer code_offset (e.g. +0.5)."""
+    """Exact block Cholesky GPTQ supporting non-zero half-integer code_offset or symmetric ternary {-1,0,+1}."""
     n_out, k_in = w_f32.shape
-    qmin = -(1 << (num_bits - 1))
-    qmax = (1 << (num_bits - 1)) - 1
+    qmin = -1 if ternary else -(1 << (num_bits - 1))
+    qmax = 1 if ternary else (1 << (num_bits - 1)) - 1
     h_f = norm_h.detach().float().clone()
     diag_mean = h_f.diagonal().mean().clamp(min=1e-12)
     h_f.diagonal().add_(dampening_frac * diag_mean)
@@ -377,10 +428,16 @@ def quantize_candidate(
         raise ValueError(f"Expected 2D weight tensor, got shape={tuple(weight_rot.shape)}")
     n_out, k_in = weight_rot.shape
     w_f32 = weight_rot.detach().float().clone()
-    qmin = -(1 << (option.num_bits - 1))
-    qmax = (1 << (option.num_bits - 1)) - 1
+    qmin = option.qmin
+    qmax = option.qmax
     if option.mse_scale:
-        scale = find_mse_scale(w_f32, option.num_bits, option.group_size, code_offset=option.code_offset)
+        scale = find_mse_scale(
+            w_f32,
+            option.num_bits,
+            option.group_size,
+            code_offset=option.code_offset,
+            ternary=option.ternary,
+        )
     else:
         max_level = float(max(abs(qmin + option.code_offset), abs(qmax + option.code_offset), 1.0))
         grouped = w_f32.view(n_out, k_in // option.group_size, option.group_size)
@@ -393,7 +450,7 @@ def quantize_candidate(
         denom = float(max(int(num_samples), 1))
     norm_h = (hessian_rot.detach().to(torch.float32) / denom).contiguous()
 
-    if option.code_offset == 0.0:
+    if option.code_offset == 0.0 and not option.ternary:
         zp = torch.zeros_like(scale, dtype=torch.int32)
         qargs = QuantizationArgs(
             num_bits=option.num_bits,
@@ -431,6 +488,7 @@ def quantize_candidate(
             actorder=actorder,
             blocksize=blocksize,
             dampening_frac=dampening_frac,
+            ternary=option.ternary,
         )
 
     if cd_passes is None:
@@ -446,6 +504,7 @@ def quantize_candidate(
             passes=cd_passes,
             dampening_frac=dampening_frac,
             code_offset=option.code_offset,
+            ternary=option.ternary,
         )
     scale_exp = scale.float().repeat_interleave(option.group_size, dim=1)
 
@@ -455,12 +514,15 @@ def quantize_candidate(
     hessian_loss = float((diff @ norm_h * diff).sum().item())
     weight_mse = float(diff.square().mean().item())
     weight_norm_sq = float(w_f32.square().sum().item())
+    zero_density = float((codes == 0).float().mean().item())
 
     return {
         "option": option.name,
         "num_bits": option.num_bits,
         "group_size": option.group_size,
         "code_offset": float(option.code_offset),
+        "ternary": bool(option.ternary),
+        "zero_density": zero_density,
         "shape": (n_out, k_in),
         "codes": codes.contiguous().cpu(),
         "scales": scale.contiguous().cpu(),

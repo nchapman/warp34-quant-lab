@@ -72,6 +72,7 @@ RSYNC_RSH="ssh ${SSH_OPTS[*]}"
 rsync -az --no-owner --no-group --delete \
     -e "$RSYNC_RSH" \
     --exclude='.venv/' \
+    --exclude='vllm/' \
     --exclude='runs/' \
     --exclude='out/' \
     --exclude='.git/' \

@@ -371,6 +371,12 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--timeout", type=int, default=60000)
     e.add_argument("--stream", action=argparse.BooleanOptionalAction, default=True)
 
+    from warp_quant.ternary.ayot import add_ayot_subparser
+    from warp_quant.ternary.runner import add_ternary_subparser
+
+    add_ternary_subparser(sub)
+    add_ayot_subparser(sub)
+
     return parser
 
 
@@ -400,6 +406,14 @@ def main(argv: list[str] | None = None) -> None:
             from warp_quant.evalscope_runner import run_evalscope_cli
 
             run_evalscope_cli(args)
+        elif args.cmd == "ternary":
+            from warp_quant.ternary.runner import run_ternary_cli
+
+            run_ternary_cli(args)
+        elif args.cmd == "ayot":
+            from warp_quant.ternary.ayot import run_ayot_cli
+
+            run_ayot_cli(args)
     except BaseException as exc:
         run_fail(error=str(exc))
         raise

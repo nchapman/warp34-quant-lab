@@ -2368,11 +2368,9 @@ def run_probe(args: argparse.Namespace) -> None:
     from warp_quant.rco.hidden_teacher import capture_teacher_hidden_states
 
     quant_arg = args.quant
-    quant_dirs = (
-        [Path(quant_arg).resolve()]
-        if isinstance(quant_arg, str | Path)
-        else [Path(q).resolve() for q in quant_arg]
-    )
+    raw_quant_paths = [Path(quant_arg)] if isinstance(quant_arg, str | Path) else [Path(q) for q in quant_arg]
+    quant_names = [p.name for p in raw_quant_paths]
+    quant_dirs = [p.resolve() for p in raw_quant_paths]
     if len(quant_dirs) > 1 and args.output_json and not getattr(args, "output_dir", None):
         raise ValueError(
             "Pass --output-dir instead of --output-json when probing multiple --quant checkpoints"
@@ -2410,13 +2408,13 @@ def run_probe(args: argparse.Namespace) -> None:
     if cls_name.startswith("Qwen4Exp") or cls_name == "Qwen3_5MoeForConditionalGeneration":
         from warp_quant.streaming_moe import run_probe_qwen4_exp
 
-        for qd in quant_dirs:
+        for q_name, qd in zip(quant_names, quant_dirs, strict=True):
             sub_args = copy.copy(args)
             sub_args.quant = str(qd)
             if getattr(args, "output_dir", None):
                 out_d = Path(args.output_dir)
                 out_d.mkdir(parents=True, exist_ok=True)
-                sub_args.output_json = str(out_d / f"probe_{qd.name}.json")
+                sub_args.output_json = str(out_d / f"probe_{q_name}.json")
             run_probe_qwen4_exp(sub_args)
         return
 
@@ -2476,12 +2474,13 @@ def run_probe(args: argparse.Namespace) -> None:
             lm_head_mod.to("cuda:0")
         torch.cuda.empty_cache()
 
-    for quant_dir in quant_dirs:
+    for quant_name, quant_dir in zip(quant_names, quant_dirs, strict=True):
         log_event(
             "ROT_PROBE_START",
             model=args.model,
             base=str(base_dir),
             quant=str(quant_dir),
+            quant_name=quant_name,
             eval_sets=args.eval_sets,
             eval_mtp=args.eval_mtp,
         )
@@ -2535,12 +2534,12 @@ def run_probe(args: argparse.Namespace) -> None:
                     "domains": domains_summary,
                 }
                 results[eval_path.stem] = summary
-                log_event("ROT_PROBE_SET", quant=quant_dir.name, **summary)
+                log_event("ROT_PROBE_SET", quant=quant_name, **summary)
                 print(json.dumps(summary, indent=2))
 
                 if args.dump_rows_dir:
                     base_dump = Path(args.dump_rows_dir)
-                    dump_dir = base_dump / quant_dir.name if len(quant_dirs) > 1 else base_dump
+                    dump_dir = base_dump / quant_name if len(quant_dirs) > 1 else base_dump
                     dump_dir.mkdir(parents=True, exist_ok=True)
                     out_rows = dump_dir / f"{eval_path.stem}_rows.jsonl"
                     with out_rows.open("w") as f:
@@ -2608,7 +2607,7 @@ def run_probe(args: argparse.Namespace) -> None:
             if getattr(args, "output_dir", None):
                 out_d = Path(args.output_dir)
                 out_d.mkdir(parents=True, exist_ok=True)
-                (out_d / f"probe_{quant_dir.name}.json").write_text(json.dumps(results, indent=2) + "\n")
+                (out_d / f"probe_{quant_name}.json").write_text(json.dumps(results, indent=2) + "\n")
             elif args.output_json:
                 out_p = Path(args.output_json)
                 out_p.parent.mkdir(parents=True, exist_ok=True)

@@ -878,7 +878,8 @@ def _patch_ct_w2a16() -> None:
         *args: Any,
         **kwargs: Any,
     ) -> None:
-        if self.num_bits != 2 or has_humming():
+        repack_to_marlin = os.environ.get("VLLM_WARP_QUANT_W2_MARLIN", "0") == "1"
+        if self.num_bits != 2 or (has_humming() and not repack_to_marlin):
             return orig_linear_create(self, layer, *args, **kwargs)
 
         bound = orig_linear_sig.bind_partial(self, layer, *args, **kwargs)
@@ -894,7 +895,6 @@ def _patch_ct_w2a16() -> None:
         params_dtype = b_args.get("params_dtype") or extra_kw["params_dtype"]
         weight_loader = b_args.get("weight_loader") or extra_kw["weight_loader"]
 
-        repack_to_marlin = os.environ.get("VLLM_WARP_QUANT_W2_MARLIN", "0") == "1"
         if repack_to_marlin:
             # Initialize Marlin kernel for uint4b8, then allocate 2-bit weight_packed for loading
             self.num_bits = 4
@@ -978,7 +978,21 @@ def _patch_ct_w2a16() -> None:
         mode = getattr(layer, "_warp_quant_w2_mode", None)
         if mode == "marlin_repack":
             w4 = repack_uint2b2_to_uint4b8(layer.weight_packed.data)
-            layer.weight_packed = torch.nn.Parameter(w4, requires_grad=False)
+            orig_wp = layer.weight_packed
+            if isinstance(orig_wp, PackedvLLMParameter):
+                layer.register_parameter(
+                    "weight_packed",
+                    PackedvLLMParameter(
+                        input_dim=getattr(orig_wp, "input_dim", 1),
+                        output_dim=getattr(orig_wp, "output_dim", 0),
+                        weight_loader=getattr(orig_wp, "weight_loader", None),
+                        packed_factor=Fraction(32, 4),
+                        packed_dim=getattr(orig_wp, "packed_dim", 1),
+                        data=w4,
+                    ),
+                )
+            else:
+                layer.weight_packed = torch.nn.Parameter(w4, requires_grad=False)
             self.num_bits = 4
             self.pack_factor = Fraction(32, 4)
             self.quant_type = scalar_types.uint4b8
