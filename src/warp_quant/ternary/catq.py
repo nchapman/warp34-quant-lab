@@ -347,16 +347,24 @@ def build_catq_bank(
             rotary_cache[key] = cached
         return cached
 
+    _cuda_tiers = (256, 512, 1024, 2048, 4096, 8192, 16384)
+
     def _pack_rows(rows_src: list[torch.Tensor], idxs: list[int]) -> tuple[torch.Tensor, torch.Tensor | None]:
-        if len(idxs) == 1:
-            return rows_src[idxs[0]].to(device=device, non_blocking=True), None
         lens = [row_lens[i] for i in idxs]
         s_max = max(lens)
-        if min(lens) == s_max:
+        s_pad = s_max
+        if device.type == "cuda" and s_max <= _cuda_tiers[-1]:
+            for tier in _cuda_tiers:
+                if s_max <= tier:
+                    s_pad = tier
+                    break
+        if len(idxs) == 1 and s_pad == s_max:
+            return rows_src[idxs[0]].to(device=device, non_blocking=True), None
+        if min(lens) == s_max and s_pad == s_max:
             return torch.cat([rows_src[i].to(device=device, non_blocking=True) for i in idxs], dim=0), None
         h_dim = rows_src[idxs[0]].shape[-1]
-        h_pad = torch.zeros((len(idxs), s_max, h_dim), dtype=torch.bfloat16, device=device)
-        mask = torch.zeros((len(idxs), s_max), dtype=torch.bool, device=device)
+        h_pad = torch.zeros((len(idxs), s_pad, h_dim), dtype=torch.bfloat16, device=device)
+        mask = torch.zeros((len(idxs), s_pad), dtype=torch.bool, device=device)
         for loc_i, r_idx in enumerate(idxs):
             rl = lens[loc_i]
             h_pad[loc_i, :rl] = rows_src[r_idx][0].to(device=device, non_blocking=True)
@@ -497,7 +505,9 @@ def build_catq_bank(
 
                 lyr.forward = _ckpt_fwd
 
-            steps_per_epoch = math.ceil(n_seqs / batch_size)
+            sorted_by_len = sorted(range(n_seqs), key=lambda i: (row_lens[i], i))
+            tight_batches = [sorted_by_len[b0 : b0 + batch_size] for b0 in range(0, n_seqs, batch_size)]
+            steps_per_epoch = len(tight_batches)
             total_steps = max(epochs * steps_per_epoch, 1)
             global_step = 0
             last_loss = 0.0
@@ -505,8 +515,8 @@ def build_catq_bank(
 
             try:
                 for _ep in range(epochs):
-                    perm = torch.randperm(n_seqs, generator=rng).tolist()
-                    for b0 in range(0, n_seqs, batch_size):
+                    b_order = torch.randperm(len(tight_batches), generator=rng).tolist()
+                    for b_i in b_order:
                         global_step += 1
                         prog = global_step / total_steps
                         lr_scale = max(1.0 - (global_step - 1) / max(total_steps, 1), 0.05)
@@ -519,7 +529,7 @@ def build_catq_bank(
                             for _lin, catq_p, _cw in active_params[l_idx].values():
                                 catq_p.progress = l_prog
 
-                        b_idxs = perm[b0 : b0 + batch_size]
+                        b_idxs = tight_batches[b_i]
                         h_q, vmask = _pack_rows(quant_rows, b_idxs)
                         h_t, _ = _pack_rows(fp_target_rows, b_idxs)
                         pos_emb, text_pos = _get_pos(h_q.shape[1], h_q.shape[0], h_q)

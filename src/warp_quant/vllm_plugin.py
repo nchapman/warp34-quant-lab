@@ -845,6 +845,37 @@ def _patch_ct_w2a16() -> None:
     except Exception:
         pass
 
+    # 1b. Shield child submodules (e.g. HadamardTransform `v_input`) from
+    # `prepare_humming_layer`, which iterates `layer.named_parameters()` (recurse=True)
+    # and calls `delattr(layer, name)`, crashing on dotted `v_input.weight`.
+    try:
+        hum_utils = importlib.import_module("vllm.model_executor.layers.quantization.utils.humming_utils")
+        orig_prepare_humming = getattr(hum_utils, "prepare_humming_layer", None)
+        if orig_prepare_humming is not None and not getattr(
+            orig_prepare_humming, "_warp_quant_patched", False
+        ):
+
+            def _patched_prepare_humming_layer(layer: torch.nn.Module, *args: Any, **kwargs: Any) -> Any:
+                saved_submodules = dict(layer._modules)
+                layer._modules.clear()
+                try:
+                    return orig_prepare_humming(layer, *args, **kwargs)
+                finally:
+                    layer._modules.update(saved_submodules)
+
+            _patched_prepare_humming_layer._warp_quant_patched = True  # type: ignore[attr-defined]
+            hum_utils.prepare_humming_layer = _patched_prepare_humming_layer
+            try:
+                hum_lin = importlib.import_module(
+                    "vllm.model_executor.kernels.linear.mixed_precision.humming"
+                )
+                if hasattr(hum_lin, "prepare_humming_layer"):
+                    hum_lin.prepare_humming_layer = _patched_prepare_humming_layer
+            except Exception:
+                pass
+    except Exception:
+        pass
+
     # 2. Patch CompressedTensorsWNA16 (LinearBase) for num_bits == 2 when Humming is not used
     try:
         wna16_mod = importlib.import_module(

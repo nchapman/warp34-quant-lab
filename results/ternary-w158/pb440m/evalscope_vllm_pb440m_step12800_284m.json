@@ -1,0 +1,34 @@
+{
+  "model": "out/phase3/ckpt_pb440m_step12800_284m",
+  "thinking": false,
+  "limit": 100,
+  "max_tokens": 1024,
+  "eval_elapsed_s": 392.45,
+  "summary": {
+    "ifeval": {
+      "score": null,
+      "metrics": {
+        "metric": 0.5153,
+        "metric::default": 0.5153
+      }
+    },
+    "math_500": {
+      "score": null,
+      "metrics": {
+        "metric": 0.1944,
+        "metric::Level 1": 0.4884,
+        "metric::Level 2": 0.3444,
+        "metric::Level 3": 0.16,
+        "metric::Level 4": 0.09,
+        "metric::Level 5": 0.0707
+      }
+    },
+    "humaneval_plus": {
+      "score": null,
+      "metrics": {
+        "metric": 0.28,
+        "metric::default": 0.28
+      }
+    }
+  }
+}

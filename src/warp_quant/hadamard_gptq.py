@@ -1740,8 +1740,30 @@ def fuse_quant_model_for_generation(model: nn.Module) -> int:
     for name, mod in model.named_modules():
         if isinstance(mod, nn.Linear):
             if hasattr(mod, "_forward_pre_hooks") and len(mod._forward_pre_hooks) > 0:
-                head_dim = 16 if "visual.blocks." in name and name.endswith("mlp.linear_fc2") else 64
-                mod.weight.data = _hadamard_rotate_weight(mod.weight.data, head_dim).to(mod.weight.dtype)
+                v_in = getattr(mod, "v_input", None)
+                if v_in is not None and getattr(v_in, "perm", None) is not None:
+                    in_f = mod.in_features
+                    w_f = mod.weight.float()
+                    fused = torch.empty_like(w_f)
+                    chunk = 512
+                    for start in range(0, in_f, chunk):
+                        end = min(start + chunk, in_f)
+                        basis = torch.zeros(
+                            (end - start, in_f), device=mod.weight.device, dtype=mod.weight.dtype
+                        )
+                        basis[
+                            torch.arange(end - start, device=mod.weight.device),
+                            torch.arange(start, end, device=mod.weight.device),
+                        ] = 1.0
+                        rot_chunk = v_in(basis).float()
+                        fused[:, start:end] = w_f @ rot_chunk.T
+                    mod.weight.data = fused.to(mod.weight.dtype)
+                else:
+                    if v_in is not None and hasattr(v_in, "weight") and v_in.weight.ndim == 2:
+                        head_dim = int(v_in.weight.shape[0])
+                    else:
+                        head_dim = 16 if "visual.blocks." in name and name.endswith("mlp.linear_fc2") else 64
+                    mod.weight.data = _hadamard_rotate_weight(mod.weight.data, head_dim).to(mod.weight.dtype)
                 mod._forward_pre_hooks.clear()
                 fused_count += 1
             if "forward" in mod.__dict__:

@@ -1,0 +1,82 @@
+{
+  "mse_w158_g128_h64": {
+    "val_kl_131k": 8.63456,
+    "guard_token_kl": 7.76557,
+    "guard_macro_kl": 8.47026,
+    "guard_top1": 0.06189,
+    "no_robots_kl": 7.0453,
+    "elapsed_s": 102.4
+  },
+  "mse_w158_g128_h512": {
+    "val_kl_131k": 6.97031,
+    "guard_token_kl": 6.87798,
+    "guard_macro_kl": 7.43207,
+    "guard_top1": 0.05872,
+    "no_robots_kl": 6.25054,
+    "elapsed_s": 105.1
+  },
+  "mse_w158_g128_h512_signs": {
+    "val_kl_131k": 7.67022,
+    "guard_token_kl": 7.24248,
+    "guard_macro_kl": 7.91638,
+    "guard_top1": 0.05662,
+    "no_robots_kl": 6.5398,
+    "elapsed_s": 107.0
+  },
+  "mse_w158_g64_h64": {
+    "val_kl_131k": 8.53626,
+    "guard_token_kl": 7.74277,
+    "guard_macro_kl": 8.21535,
+    "guard_top1": 0.05769,
+    "no_robots_kl": 7.1631,
+    "elapsed_s": 104.8
+  },
+  "mse_w158_g64_h512": {
+    "val_kl_131k": 7.42816,
+    "guard_token_kl": 6.83851,
+    "guard_macro_kl": 7.18582,
+    "guard_top1": 0.05882,
+    "no_robots_kl": 6.37142,
+    "elapsed_s": 105.5
+  },
+  "mse_w158_g64_h512_signs": {
+    "val_kl_131k": 7.81748,
+    "guard_token_kl": 6.78606,
+    "guard_macro_kl": 7.21642,
+    "guard_top1": 0.04976,
+    "no_robots_kl": 6.3361,
+    "elapsed_s": 107.6
+  },
+  "hgptq_w158_g128_h64": {
+    "val_kl_131k": 1.63794,
+    "guard_token_kl": 2.80074,
+    "guard_macro_kl": 3.91384,
+    "guard_top1": 0.37186,
+    "no_robots_kl": 1.6657,
+    "elapsed_s": 40.0
+  },
+  "hgptq_w158_g64_h64": {
+    "val_kl_131k": 1.67399,
+    "guard_token_kl": 2.74434,
+    "guard_macro_kl": 3.78852,
+    "guard_top1": 0.37115,
+    "no_robots_kl": 1.68064,
+    "elapsed_s": 38.7
+  },
+  "hgptq_w158_g128_h512": {
+    "val_kl_131k": 1.65994,
+    "guard_token_kl": 2.77976,
+    "guard_macro_kl": 3.87467,
+    "guard_top1": 0.37002,
+    "no_robots_kl": 1.67193,
+    "elapsed_s": 43.3
+  },
+  "hgptq_w158_g64_h512": {
+    "val_kl_131k": 1.65794,
+    "guard_token_kl": 2.87308,
+    "guard_macro_kl": 4.0339,
+    "guard_top1": 0.36132,
+    "no_robots_kl": 1.73163,
+    "elapsed_s": 41.6
+  }
+}

@@ -712,3 +712,41 @@ def test_stamp_vllm_autoload_normalizes_configs_and_synthesizes_preprocessors(
         "vllm_warp_quant.WarpQuantTokenizer",
         "vllm_warp_quant.WarpQuantTokenizer",
     ]
+
+
+def test_prepare_humming_layer_shields_child_submodules(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    from warp_quant.vllm_plugin import _patch_ct_w2a16
+
+    st_mod = types.ModuleType("vllm.scalar_type")
+    st_mod.scalar_types = types.SimpleNamespace(uint2b2="uint2b2", uint4b8="uint4b8")
+    hum_utils = types.ModuleType("vllm.model_executor.layers.quantization.utils.humming_utils")
+    hum_lin = types.ModuleType("vllm.model_executor.kernels.linear.mixed_precision.humming")
+
+    def fake_prepare_humming_layer(layer: torch.nn.Module, *_args, **_kwargs) -> list[str]:
+        seen = []
+        for name, _ in list(layer.named_parameters()):
+            seen.append(name)
+            delattr(layer, name)
+        return seen
+
+    hum_utils.prepare_humming_layer = fake_prepare_humming_layer
+    hum_lin.prepare_humming_layer = fake_prepare_humming_layer
+
+    monkeypatch.setitem(sys.modules, "vllm.scalar_type", st_mod)
+    monkeypatch.setitem(sys.modules, "vllm.model_executor.layers.quantization.utils.humming_utils", hum_utils)
+    monkeypatch.setitem(sys.modules, "vllm.model_executor.kernels.linear.mixed_precision.humming", hum_lin)
+
+    _patch_ct_w2a16()
+
+    parent = torch.nn.Module()
+    parent.weight_packed = torch.nn.Parameter(torch.zeros((4, 2), dtype=torch.int32), requires_grad=False)
+    child = torch.nn.Module()
+    child.weight = torch.nn.Parameter(torch.eye(4), requires_grad=False)
+    parent.v_input = child
+
+    seen = hum_lin.prepare_humming_layer(parent)
+    assert seen == ["weight_packed"]
+    assert not hasattr(parent, "weight_packed")
+    assert hasattr(parent.v_input, "weight")

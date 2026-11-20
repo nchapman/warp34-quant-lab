@@ -23,6 +23,7 @@ from warp_quant.rco.runner import run_rco_search_on_bank
 from warp_quant.rco.scale_qat import run_e2e_scale_qat
 from warp_quant.ternary.catq import build_catq_bank
 from warp_quant.ternary.packing import summarize_ternary_allocation
+from warp_quant.ternary.qat import build_packed_qat_corpus, run_e2e_ternary_qat
 
 
 def _prepare_rows_from_calib(
@@ -139,6 +140,37 @@ def add_ternary_subparser(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--scale-qat-batch-size", type=int, default=4)
     p.add_argument("--scale-qat-lr", type=float, default=1.5e-4)
     p.add_argument("--norm-lr", type=float, default=2.0e-4)
+
+    # Full-corpus E2E Discrete-Trit / Frozen-Trit LSQ QAT (Stages B & C)
+    p.add_argument(
+        "--lsq-qat",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Run packed-corpus E2E LSQ/STE QAT against live BF16 teacher KL (supersedes --scale-qat)",
+    )
+    p.add_argument(
+        "--lsq-qat-trits",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Update discrete ternary trits via latent STE+LSQ (disable for Stage B frozen-trit ceiling)",
+    )
+    p.add_argument(
+        "--lsq-qat-corpora",
+        nargs="+",
+        default=["data/calib-cascade-v1.jsonl", "data/traj-v1.jsonl"],
+        help="JSONL conversation corpora for packed QAT training/validation",
+    )
+    p.add_argument("--lsq-qat-seq-len", type=int, default=2048)
+    p.add_argument("--lsq-qat-val-docs", type=int, default=48)
+    p.add_argument("--lsq-qat-epochs", type=int, default=1)
+    p.add_argument("--lsq-qat-max-steps", type=int, default=None)
+    p.add_argument("--lsq-qat-batch-size", type=int, default=8)
+    p.add_argument("--lsq-qat-micro-batch-size", type=int, default=4)
+    p.add_argument("--lsq-qat-latent-lr", type=float, default=3.0e-3)
+    p.add_argument("--lsq-qat-scale-lr", type=float, default=1.0e-3)
+    p.add_argument("--lsq-qat-blend-bank", type=float, default=0.0)
+    p.add_argument("--lsq-qat-eval-every", type=int, default=0)
+
     p.add_argument("--rco-steps", type=int, default=100)
     p.add_argument("--gumbel-samples", type=int, default=2)
     p.add_argument("--rco-lr", type=float, default=0.25)
@@ -392,10 +424,93 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
         if "norm" in leaf.lower() or leaf in ("in_proj_a", "in_proj_b"):
             clean_bf16_backup[f"{text_pref}.{sub_name}.weight"] = w.detach().to(torch.bfloat16).cpu().clone()
 
-    # 5. Run E2E Scale/Norm/GDN-Gate KL QAT on pure ternary (`all_low`)
+    # 5. Run E2E QAT on pure ternary (`all_low`)
     active_bank_dir = bank_dir
     low_qat_summary: dict | None = None
-    if args.scale_qat and qat_train_rows:
+    if args.lsq_qat:
+        import hashlib
+
+        manifest_raw, candidates_raw = load_rco_bank(bank_dir)
+        lsq_mode = "trits" if args.lsq_qat_trits else "frozen"
+        low_state_file = work_dir / (
+            f"all_low_lsq_{lsq_mode}_b{int(args.lsq_qat_blend_bank)}"
+            f"_lr{args.lsq_qat_latent_lr:g}_e{args.lsq_qat_epochs}_m{args.lsq_qat_max_steps}_state.pt"
+        )
+        if low_state_file.is_file():
+            low_qat = torch.load(low_state_file, map_location="cpu", weights_only=True)
+        else:
+            corpus_sig = hashlib.sha256()
+            for cp in args.lsq_qat_corpora:
+                p_obj = Path(cp).resolve()
+                st_info = p_obj.stat() if p_obj.is_file() else None
+                corpus_sig.update(
+                    f"{p_obj}|{st_info.st_size if st_info else -1}|{st_info.st_mtime_ns if st_info else -1}\n".encode()
+                )
+            corpus_hash = corpus_sig.hexdigest()[:12]
+            corpus_cache = shared_dir / (
+                f"packed_qat_{corpus_hash}_s{args.lsq_qat_seq_len}_v{args.lsq_qat_val_docs}_seed{args.seed}.pt"
+            )
+            if corpus_cache.is_file():
+                c_bundle = torch.load(corpus_cache, map_location="cpu", weights_only=True)
+                train_chunks, val_chunks = c_bundle["train_chunks"], c_bundle["val_chunks"]
+            else:
+                train_chunks, val_chunks, c_meta = build_packed_qat_corpus(
+                    processor.tokenizer,
+                    args.lsq_qat_corpora,
+                    seq_len=args.lsq_qat_seq_len,
+                    val_docs=args.lsq_qat_val_docs,
+                    seed=args.seed,
+                )
+                torch.save(
+                    {"train_chunks": train_chunks, "val_chunks": val_chunks, "meta": c_meta},
+                    corpus_cache,
+                )
+            teacher_model = cls.from_pretrained(str(base_dir), dtype=torch.bfloat16, device_map={"": device})
+            teacher_model.eval()
+            opt0 = manifest_raw["options"][0]
+            try:
+                low_qat = run_e2e_ternary_qat(
+                    model,
+                    teacher_model,
+                    train_chunks,
+                    val_chunks,
+                    group_size=int(opt0["group_size"]),
+                    hadamard_block_size=int(
+                        manifest_raw.get("hadamard_block_size", args.hadamard_block_size)
+                    ),
+                    bank_candidates=candidates_raw,
+                    candidate_choice_idx=0,
+                    blend_bank_codes=args.lsq_qat_blend_bank,
+                    train_trits=args.lsq_qat_trits,
+                    train_scales=True,
+                    train_norms=True,
+                    train_gdn_gates=True,
+                    train_gdn_state=True,
+                    num_epochs=args.lsq_qat_epochs,
+                    max_steps=args.lsq_qat_max_steps,
+                    batch_size=args.lsq_qat_batch_size,
+                    micro_batch_size=args.lsq_qat_micro_batch_size,
+                    latent_lr=args.lsq_qat_latent_lr,
+                    scale_lr=args.lsq_qat_scale_lr,
+                    norm_lr=args.norm_lr,
+                    eval_every_steps=args.lsq_qat_eval_every,
+                    seed=args.seed,
+                )
+            finally:
+                del teacher_model
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            torch.save(low_qat, low_state_file)
+        low_qat_summary = {
+            "mode": "lsq_discrete" if args.lsq_qat_trits else "lsq_frozen_trits",
+            "init_val_kl": low_qat["init_val_kl"],
+            "best_val_kl": low_qat["best_val_kl"],
+            "best_step": low_qat.get("best_step", 0),
+            "init_ternary_stats": low_qat.get("init_ternary_stats"),
+            "final_ternary_stats": low_qat.get("final_ternary_stats"),
+            "history": low_qat.get("history", []),
+        }
+    elif args.scale_qat and qat_train_rows:
         manifest_raw, candidates_raw = load_rco_bank(bank_dir)
         low_state_file = work_dir / "all_low_scale_qat_state.pt"
         if low_state_file.is_file():
@@ -514,9 +629,19 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
                     assembled_receipts[name] = json.loads(rcp_file.read_text())
                 continue
 
+            code_overrides = None
             scale_overrides = None
             bf16_overrides = None
-            if args.scale_qat and qat_train_rows and not is_pre_qat and not name.endswith("_sensitivity"):
+            if args.lsq_qat and name == "all_low" and not is_pre_qat and low_st_cached is not None:
+                code_overrides = low_st_cached.get("code_overrides") or None
+                scale_overrides = low_st_cached.get("scale_overrides")
+                bf16_overrides = low_st_cached.get("bf16_overrides")
+                if scale_overrides is None or bf16_overrides is None:
+                    raise ValueError(
+                        f"Cached LSQ-QAT state is missing required keys ('scale_overrides'/'bf16_overrides'): "
+                        f"found {sorted(low_st_cached.keys())}"
+                    )
+            elif args.scale_qat and qat_train_rows and not is_pre_qat and not name.endswith("_sensitivity"):
                 state_file = work_dir / f"{name}_scale_qat_state.pt"
                 if name == "all_low" and low_st_cached is not None:
                     st = low_st_cached
@@ -562,12 +687,23 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
                 mtp_packed=mtp_packed,
                 vision_packed=vision_packed,
                 lm_head_packed=lm_head_packed,
+                code_overrides=code_overrides,
                 scale_overrides=scale_overrides,
                 bf16_overrides=bf16_overrides,
                 quantize_lm_head_w8=args.quantize_lm_head_w8,
                 component_group_size=64,
             )
             assembled_receipts[name] = receipt
+
+    if args.lsq_qat and (work_dir / "all_low_scale_qat_state.pt").is_file():
+        st_post = torch.load(work_dir / "all_low_scale_qat_state.pt", map_location="cpu", weights_only=True)
+        for m_name, new_c in (st_post.get("code_overrides") or {}).items():
+            if m_name in candidates_act:
+                candidates_act[m_name][0]["codes"] = new_c
+                candidates_act[m_name][0]["zero_density"] = float((new_c == 0).float().mean().item())
+        for m_name, new_s in (st_post.get("scale_overrides") or {}).items():
+            if m_name in candidates_act:
+                candidates_act[m_name][0]["scales"] = new_s
 
     bitcos_all_low = summarize_ternary_allocation(manifest_act, candidates_act, [0] * n_groups)
     summary = {

@@ -303,6 +303,7 @@ def assemble_rco_checkpoint(
     mtp_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     vision_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     lm_head_packed: dict[str, torch.Tensor] | None = None,
+    code_overrides: dict[str, torch.Tensor] | None = None,
     scale_overrides: dict[str, torch.Tensor] | None = None,
     bf16_overrides: dict[str, torch.Tensor] | None = None,
     quantize_mtp_rtn: bool = False,
@@ -335,6 +336,7 @@ def assemble_rco_checkpoint(
             mtp_packed=mtp_packed,
             vision_packed=vision_packed,
             lm_head_packed=lm_head_packed,
+            code_overrides=code_overrides,
             scale_overrides=scale_overrides,
             bf16_overrides=bf16_overrides,
             quantize_mtp_rtn=quantize_mtp_rtn,
@@ -359,6 +361,7 @@ def _assemble_rco_checkpoint_into(
     mtp_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     vision_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     lm_head_packed: dict[str, torch.Tensor] | None = None,
+    code_overrides: dict[str, torch.Tensor] | None = None,
     scale_overrides: dict[str, torch.Tensor] | None = None,
     bf16_overrides: dict[str, torch.Tensor] | None = None,
     quantize_mtp_rtn: bool = False,
@@ -436,13 +439,18 @@ def _assemble_rco_checkpoint_into(
                             "code_offset": c_off,
                             "group_size": int(cand["group_size"]),
                         }
+                    codes_to_pack = (
+                        code_overrides[prefix]
+                        if (code_overrides is not None and prefix in code_overrides)
+                        else cand["codes"]
+                    )
                     scales_to_pack = (
                         scale_overrides[prefix]
                         if (scale_overrides is not None and prefix in scale_overrides)
                         else cand["scales"]
                     )
                     packed = pack_candidate(
-                        cand["codes"],
+                        codes_to_pack,
                         scales_to_pack,
                         int(cand["num_bits"]),
                     )
@@ -453,10 +461,11 @@ def _assemble_rco_checkpoint_into(
                         total_bytes += pt.numel() * pt.element_size()
                     packed_count += 1
                 else:
+                    orig_t = f.get_tensor(key)
                     t = (
-                        bf16_overrides[key].detach().cpu().to(f.get_tensor(key).dtype)
+                        bf16_overrides[key].detach().cpu().to(orig_t.dtype)
                         if (bf16_overrides is not None and key in bf16_overrides)
-                        else f.get_tensor(key)
+                        else orig_t
                     )
                     out_tensors[key] = t
                     new_weight_map[key] = shard_name

@@ -1,0 +1,22 @@
+{
+  "model": "prism-ml/Ternary-Bonsai-2-2B-mlx-2bit",
+  "base_model": "Qwen/Qwen3.5-2B",
+  "trunk_150_matrices": {
+    "matrices": 150,
+    "weights": 1371537408,
+    "zero_density": 0.325848,
+    "flip_rate_vs_mse_ptq": 0.268516
+  },
+  "embed_stats": {
+    "model.embed_tokens": {
+      "shape": [
+        248320,
+        2048
+      ],
+      "block": 512,
+      "zero_density": 0.327837,
+      "shannon_entropy_bpw": 1.584861
+    }
+  },
+  "elapsed_s": 62.52
+}

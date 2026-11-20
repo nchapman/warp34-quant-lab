@@ -1,0 +1,210 @@
+{
+  "h200_catq_g128_h512_adiabatic": {
+    "tag": "h200_catq_g128_h512_adiabatic",
+    "config": {
+      "tag": "h200_catq_g128_h512_adiabatic",
+      "gpu": 0,
+      "bank_dir": "out/bank_catq_w158_g128_h512",
+      "group_size": 128,
+      "blend": 0.72,
+      "latent_lr": 0.001,
+      "scale_lr": 0.008,
+      "max_steps": 1200,
+      "warmup_freeze": 60,
+      "tail_freeze": 140,
+      "seed": 42
+    },
+    "init_val_kl": 1.5255780816078186,
+    "best_val_kl": 0.9728434979915619,
+    "best_step": 921,
+    "init_ternary_stats": {
+      "zero_density": 0.45931404592064906,
+      "flip_rate": 7.291088045919343e-10,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.45931693683705926,
+      "flip_rate": 0.0011483988630662271,
+      "mean_alpha": 0.8096008300325557
+    },
+    "probe_v4_wkl": 0.983858,
+    "probe_v4_mkl": 0.868513,
+    "probe_v4_ppl": 5.8233,
+    "probe_guard_wkl": 1.616712,
+    "probe_guard_mkl": 1.304185,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 2.114089,
+      "belebele_deu_Latn": 1.707194,
+      "belebele_fra_Latn": 1.398891,
+      "belebele_hin_Deva": 2.146923,
+      "belebele_ita_Latn": 1.581112,
+      "belebele_jpn_Jpan": 1.728714,
+      "belebele_rus_Cyrl": 1.594987,
+      "belebele_spa_Latn": 1.333831,
+      "belebele_zho_Hans": 1.123374,
+      "chat": 1.042267,
+      "conversational_agent": 0.77563,
+      "instruction_following": 0.839726,
+      "math": 0.627302,
+      "science": 0.738402,
+      "swe": 1.298377,
+      "terminal_agent": 0.995567
+    }
+  },
+  "h200_catq_g128_h512_deepflip": {
+    "tag": "h200_catq_g128_h512_deepflip",
+    "config": {
+      "tag": "h200_catq_g128_h512_deepflip",
+      "gpu": 1,
+      "bank_dir": "out/bank_catq_w158_g128_h512",
+      "group_size": 128,
+      "blend": 0.55,
+      "latent_lr": 0.0024,
+      "scale_lr": 0.01,
+      "max_steps": 1200,
+      "warmup_freeze": 80,
+      "tail_freeze": 180,
+      "seed": 43
+    },
+    "init_val_kl": 1.525378555059433,
+    "best_val_kl": 0.779004767537117,
+    "best_step": 1200,
+    "init_ternary_stats": {
+      "zero_density": 0.459314285068337,
+      "flip_rate": 6.525523801097811e-07,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.4565074035516208,
+      "flip_rate": 0.0037402231758887614,
+      "mean_alpha": 0.8360310183661429
+    },
+    "probe_v4_wkl": 0.795028,
+    "probe_v4_mkl": 0.684533,
+    "probe_v4_ppl": 5.0424,
+    "probe_guard_wkl": 1.391077,
+    "probe_guard_mkl": 1.115789,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 1.854764,
+      "belebele_deu_Latn": 1.458399,
+      "belebele_fra_Latn": 1.182132,
+      "belebele_hin_Deva": 1.819162,
+      "belebele_ita_Latn": 1.320797,
+      "belebele_jpn_Jpan": 1.446293,
+      "belebele_rus_Cyrl": 1.369233,
+      "belebele_spa_Latn": 1.19124,
+      "belebele_zho_Hans": 0.963147,
+      "chat": 0.839711,
+      "conversational_agent": 0.614586,
+      "instruction_following": 0.663534,
+      "math": 0.473519,
+      "science": 0.605489,
+      "swe": 1.001381,
+      "terminal_agent": 0.778471
+    }
+  },
+  "h200_catq_g64_h512_adiabatic": {
+    "tag": "h200_catq_g64_h512_adiabatic",
+    "config": {
+      "tag": "h200_catq_g64_h512_adiabatic",
+      "gpu": 2,
+      "bank_dir": "out/bank_catq_w158_g64_h512",
+      "group_size": 64,
+      "blend": 0.68,
+      "latent_lr": 0.0012,
+      "scale_lr": 0.008,
+      "max_steps": 1200,
+      "warmup_freeze": 60,
+      "tail_freeze": 140,
+      "seed": 44
+    },
+    "init_val_kl": 1.534323513507843,
+    "best_val_kl": 0.887028843164444,
+    "best_step": 1200,
+    "init_ternary_stats": {
+      "zero_density": 0.45875556315850774,
+      "flip_rate": 8.749305655103211e-09,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.45878654007517966,
+      "flip_rate": 0.0008937284487103103,
+      "mean_alpha": 0.8637663166548498
+    },
+    "probe_v4_wkl": 0.899722,
+    "probe_v4_mkl": 0.784769,
+    "probe_v4_ppl": 5.485,
+    "probe_guard_wkl": 1.459425,
+    "probe_guard_mkl": 1.195798,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 1.943763,
+      "belebele_deu_Latn": 1.525844,
+      "belebele_fra_Latn": 1.269682,
+      "belebele_hin_Deva": 1.995214,
+      "belebele_ita_Latn": 1.41097,
+      "belebele_jpn_Jpan": 1.59804,
+      "belebele_rus_Cyrl": 1.405458,
+      "belebele_spa_Latn": 1.142466,
+      "belebele_zho_Hans": 1.021764,
+      "chat": 0.959939,
+      "conversational_agent": 0.71278,
+      "instruction_following": 0.770094,
+      "math": 0.556788,
+      "science": 0.689008,
+      "swe": 1.122281,
+      "terminal_agent": 0.892862
+    }
+  },
+  "h200_catq_g32_h512_adiabatic": {
+    "tag": "h200_catq_g32_h512_adiabatic",
+    "config": {
+      "tag": "h200_catq_g32_h512_adiabatic",
+      "gpu": 3,
+      "bank_dir": "out/bank_catq_w158_g32_h512",
+      "group_size": 32,
+      "blend": 0.68,
+      "latent_lr": 0.0012,
+      "scale_lr": 0.008,
+      "max_steps": 1200,
+      "warmup_freeze": 60,
+      "tail_freeze": 140,
+      "seed": 45
+    },
+    "init_val_kl": 1.6063607335090637,
+    "best_val_kl": 0.8640265464782715,
+    "best_step": 1200,
+    "init_ternary_stats": {
+      "zero_density": 0.4584867874052182,
+      "flip_rate": 3.645544022959671e-08,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.4584373356005467,
+      "flip_rate": 0.0008559773821349537,
+      "mean_alpha": 0.911665912934035
+    },
+    "probe_v4_wkl": 0.892034,
+    "probe_v4_mkl": 0.764975,
+    "probe_v4_ppl": 5.4253,
+    "probe_guard_wkl": 1.516053,
+    "probe_guard_mkl": 1.227725,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 1.95987,
+      "belebele_deu_Latn": 1.572847,
+      "belebele_fra_Latn": 1.289747,
+      "belebele_hin_Deva": 2.018198,
+      "belebele_ita_Latn": 1.446138,
+      "belebele_jpn_Jpan": 1.673419,
+      "belebele_rus_Cyrl": 1.531712,
+      "belebele_spa_Latn": 1.214081,
+      "belebele_zho_Hans": 1.060156,
+      "chat": 0.947687,
+      "conversational_agent": 0.687399,
+      "instruction_following": 0.756677,
+      "math": 0.539107,
+      "science": 0.681274,
+      "swe": 1.051972,
+      "terminal_agent": 0.854535
+    }
+  }
+}
