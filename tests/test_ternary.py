@@ -369,3 +369,68 @@ def test_bitcos_nibble_lut4_decode_matches_bitcos():
                 decoded.extend(int(v) for v in lut4[(m4 << 4) | s4].tolist())
         assert sign_cursor == int(row_offsets[row + 1])
         assert decoded == trits[row].tolist()
+
+
+def test_slider_windows_progressive_fill_schedule() -> None:
+    from warp_quant.ternary.catq import _build_slider_windows
+
+    wins = _build_slider_windows(num_layers=24, window_size=4, stride=2, fill_window_size=4)
+    # Shallow progressive expansion [0], [0,1], [0,1,2], [0,1,2,3]
+    assert wins[:4] == [(0, 1, 0), (0, 2, 0), (0, 3, 0), (0, 4, 2)]
+    # Deep progressive contraction [20..24), [21..24), [22..24), [23..24)
+    assert wins[-4:] == [(20, 24, 21), (21, 24, 22), (22, 24, 23), (23, 24, 24)]
+    # Every layer in 0..23 is committed exactly once in strictly contiguous order
+    committed: list[int] = []
+    for ws, we, ce in wins:
+        assert 0 <= ws <= ce <= we <= 24
+        committed.extend(range(ws, ce))
+    assert committed == list(range(24))
+
+
+def test_catq_cubic_sharpness_and_proxy_grad_equivalence() -> None:
+    import copy
+
+    import torch.nn.functional as F
+    from torch.nn.utils import parametrize
+
+    from warp_quant.ternary.catq import CATQTernaryParametrization
+
+    torch.manual_seed(7)
+    lin1 = torch.nn.Linear(256, 128, bias=False, dtype=torch.bfloat16)
+    lin2 = copy.deepcopy(lin1)
+    p1 = CATQTernaryParametrization(
+        lin1.weight.data, group_size=128, lora_rank=16, s0=30.0, gamma=0.8, phi_x_n=3.0
+    )
+    # Halfway through Stage 1 (p = 0.4, r = 0.5), cubic sharpness is 0.5^3 * 30 = 3.75 (not 15.0)
+    stage, s_mid = p1._sharpness(0.4)
+    assert stage == 1 and abs(s_mid - 3.75) < 1e-6
+
+    p2 = copy.deepcopy(p1)
+    p1.progress = 0.4
+    p2.progress = 0.4
+    parametrize.register_parametrization(lin1, "weight", p1, unsafe=True)
+    parametrize.register_parametrization(lin2, "weight", p2, unsafe=True)
+
+    xs = [torch.randn(4, 16, 256, dtype=torch.bfloat16) for _ in range(4)]
+    ys = [torch.randn(4, 16, 128, dtype=torch.bfloat16) for _ in range(4)]
+
+    # Direct per-microbatch backward
+    for x, y in zip(xs, ys, strict=True):
+        loss = F.huber_loss(lin1(x).float(), y.float(), delta=0.2) / len(xs)
+        loss.backward()
+
+    # Leaf-proxy accumulated backward (used when grad_accum_steps > 1)
+    with torch.no_grad():
+        w_val = p2(lin2.parametrizations.weight.original)
+    pw = w_val.detach().requires_grad_(True)
+    p2.proxy_weight = pw
+    for x, y in zip(xs, ys, strict=True):
+        loss = F.huber_loss(lin2(x).float(), y.float(), delta=0.2) / len(xs)
+        loss.backward()
+    p2.proxy_weight = None
+    live_w = p2(lin2.parametrizations.weight.original)
+    torch.autograd.backward([live_w], grad_tensors=[pw.grad])
+
+    for (n1, q1), (_n2, q2) in zip(p1.named_parameters(), p2.named_parameters(), strict=True):
+        assert q1.grad is not None and q2.grad is not None, f"Missing grad on {n1}"
+        assert torch.allclose(q1.grad, q2.grad, rtol=1e-4, atol=1e-6), f"Grad mismatch on {n1}"

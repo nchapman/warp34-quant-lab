@@ -29,7 +29,7 @@ from torch.utils.checkpoint import checkpoint
 
 from warp_quant.hadamard_gptq import _hadamard_rotate_weight
 from warp_quant.lablog import log_event
-from warp_quant.rco.bank import attach_online_hadamard_hooks, discover_text_groups, get_text_model
+from warp_quant.rco.bank import discover_text_groups, get_text_model
 from warp_quant.rco.options import (
     QuantOption,
     decode_candidate,
@@ -39,6 +39,7 @@ from warp_quant.rco.options import (
     resolve_option,
     resolve_options,
 )
+from warp_quant.ternary.qat import attach_fast_hadamard_hooks
 
 
 def soft_ternarize(w_hat: torch.Tensor, sharpness: float, threshold: torch.Tensor) -> torch.Tensor:
@@ -46,6 +47,73 @@ def soft_ternarize(w_hat: torch.Tensor, sharpness: float, threshold: torch.Tenso
     s = max(float(sharpness), 1e-3)
     denom = 2.0 * math.tanh(s)
     return (torch.tanh(s * (w_hat - threshold)) + torch.tanh(s * (w_hat + threshold))) / denom
+
+
+torch._dynamo.config.recompile_limit = max(torch._dynamo.config.recompile_limit, 64)
+
+
+@torch.compile
+def _compiled_catq_step(
+    base_weight: torch.Tensor,
+    lora_A: torch.Tensor | None,
+    lora_B: torch.Tensor | None,
+    lora_scaling: float,
+    u_mu: torch.Tensor | None,
+    u_scale: torch.Tensor | None,
+    u_round: torch.Tensor | None,
+    init_mu: torch.Tensor,
+    init_scale: torch.Tensor,
+    st_buf: torch.Tensor,
+    group_size: int,
+    scale_mode_code: int,
+    shift_mu: bool,
+    init_round_thd: float,
+    stage: int,
+) -> torch.Tensor:
+    n_out, k_in = base_weight.shape
+    num_groups = n_out * (k_in // group_size)
+    w_eff = base_weight.to(dtype=torch.float32)
+    if lora_A is not None and lora_B is not None:
+        w_eff = w_eff + (lora_B @ lora_A) * lora_scaling
+    grouped = w_eff.reshape(num_groups, group_size)
+
+    if scale_mode_code == 0:
+        mu0 = init_mu
+        alpha0 = init_scale
+    else:
+        mu0 = grouped.mean(dim=-1, keepdim=True) if shift_mu else grouped.new_zeros((num_groups, 1))
+        absmean_src = grouped if scale_mode_code == 2 else (grouped - mu0)
+        alpha0 = absmean_src.abs().mean(dim=-1, keepdim=True) + 1e-6
+
+    mu = mu0 + (2.0 * torch.sigmoid(u_mu) - 1.0) * alpha0 if u_mu is not None else mu0
+    alpha = (2.0 * torch.sigmoid(u_scale)).clamp(min=1e-4) * alpha0 if u_scale is not None else alpha0
+    alpha_clamped = alpha.clamp(min=1e-6)
+    alpha_bf16_f32 = alpha_clamped.detach().to(torch.bfloat16).to(torch.float32) + (
+        alpha_clamped - alpha_clamped.detach()
+    )
+
+    threshold = torch.full_like(init_scale, init_round_thd)
+    if u_round is not None:
+        threshold = threshold * (2.0 * torch.sigmoid(u_round)).clamp(min=0.05)
+
+    if stage == 0:
+        q_grouped = grouped
+    else:
+        w_hat = (grouped - mu) / alpha_bf16_f32.clamp(min=1e-7)
+        s = st_buf[0]
+        inv_denom = st_buf[1]
+        if stage == 1:
+            t_soft = (torch.tanh(s * (w_hat - threshold)) + torch.tanh(s * (w_hat + threshold))) * inv_denom
+            q_grouped = t_soft * alpha_bf16_f32
+        elif stage == 2:
+            t_hard = torch.clamp(torch.round(w_hat / (2.0 * threshold).clamp(min=1e-6)), -1.0, 1.0)
+            t_surr = (torch.tanh(s * (w_hat - threshold)) + torch.tanh(s * (w_hat + threshold))) * inv_denom
+            t_val = t_hard + (t_surr - t_surr.detach())
+            q_grouped = t_val * alpha_bf16_f32
+        else:
+            t_hard = torch.clamp(torch.round(w_hat / (2.0 * threshold).clamp(min=1e-6)), -1.0, 1.0)
+            q_grouped = t_hard * alpha_bf16_f32
+    return q_grouped.reshape(n_out, k_in).to(dtype=base_weight.dtype)
 
 
 class CATQTernaryParametrization(nn.Module):
@@ -57,11 +125,13 @@ class CATQTernaryParametrization(nn.Module):
         group_size: int = 128,
         *,
         lora_rank: int = 64,
-        init_scale_mode: str = "mse",
+        lora_alpha: float = 1.0,
+        init_scale_mode: str = "absmean",
         shift_mu: bool = True,
         init_round_thd: float = 0.5,
         s0: float = 30.0,
         gamma: float = 0.8,
+        phi_x_n: float = 3.0,
         learnable_mu: bool = True,
         learnable_scale: bool = True,
         learnable_round: bool = True,
@@ -80,16 +150,20 @@ class CATQTernaryParametrization(nn.Module):
         self.group_size = int(group_size)
         self.num_groups = n_out * (k_in // self.group_size)
         self.lora_rank = int(lora_rank)
+        self.lora_scaling = float(lora_alpha) / max(self.lora_rank, 1)
+        self.init_scale_mode = str(init_scale_mode)
         self.shift_mu = bool(shift_mu)
         self.init_round_thd = float(init_round_thd)
         self.s0 = float(s0)
         self.gamma = float(gamma)
+        self.phi_x_n = float(phi_x_n)
         self.learnable_mu = bool(learnable_mu)
         self.learnable_scale = bool(learnable_scale)
         self.learnable_round = bool(learnable_round)
 
         self.progress: float = 1.0
         self.bypass_to_clean: bool = False
+        self.proxy_weight: torch.Tensor | None = None
         dev = init_weight.device
         self.out_dtype = init_weight.dtype
 
@@ -104,12 +178,20 @@ class CATQTernaryParametrization(nn.Module):
             s_mse = find_mse_scale(w_f32, num_bits=2, group_size=self.group_size, ternary=True)
             alpha0 = s_mse.to(dtype=torch.float32).reshape(self.num_groups, 1).clamp(min=1e-6)
         elif init_scale_mode == "absmean":
-            alpha0 = grouped.abs().mean(dim=-1, keepdim=True).clamp(min=1e-6)
+            alpha0 = (grouped - mu0).abs().mean(dim=-1, keepdim=True) + 1e-6
+        elif init_scale_mode == "absmean_raw":
+            alpha0 = grouped.abs().mean(dim=-1, keepdim=True) + 1e-6
         else:
-            raise ValueError(f"Unsupported init_scale_mode={init_scale_mode!r}; expected 'mse' or 'absmean'")
+            raise ValueError(
+                f"Unsupported init_scale_mode={init_scale_mode!r}; expected 'absmean', 'absmean_raw', or 'mse'"
+            )
 
         self.register_buffer("init_mu", mu0.contiguous())
         self.register_buffer("init_scale", alpha0.contiguous())
+        self.register_buffer("_st_buf", torch.zeros(2, device=dev, dtype=torch.float32), persistent=False)
+        self._scale_mode_code = (
+            0 if init_scale_mode == "mse" else (2 if init_scale_mode == "absmean_raw" else 1)
+        )
 
         if self.learnable_mu and self.shift_mu:
             self.u_mu = nn.Parameter(torch.zeros((self.num_groups, 1), dtype=torch.float32, device=dev))
@@ -127,9 +209,8 @@ class CATQTernaryParametrization(nn.Module):
             self.register_parameter("u_round", None)
 
         if self.lora_rank > 0:
-            self.lora_A = nn.Parameter(
-                torch.randn((self.lora_rank, k_in), dtype=torch.float32, device=dev) / math.sqrt(k_in)
-            )
+            self.lora_A = nn.Parameter(torch.empty((self.lora_rank, k_in), dtype=torch.float32, device=dev))
+            nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
             self.lora_B = nn.Parameter(torch.zeros((n_out, self.lora_rank), dtype=torch.float32, device=dev))
         else:
             self.register_parameter("lora_A", None)
@@ -146,15 +227,27 @@ class CATQTernaryParametrization(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         w_eff = base_weight.to(dtype=torch.float32)
         if self.lora_A is not None and self.lora_B is not None:
-            w_eff = w_eff + self.lora_B @ self.lora_A
+            w_eff = w_eff + (self.lora_B @ self.lora_A) * self.lora_scaling
         grouped = w_eff.reshape(self.num_groups, self.group_size)
 
-        mu = self.init_mu
+        if self.init_scale_mode in {"absmean", "absmean_raw"}:
+            mu0 = (
+                grouped.mean(dim=-1, keepdim=True)
+                if self.shift_mu
+                else grouped.new_zeros((self.num_groups, 1))
+            )
+            absmean_src = grouped if self.init_scale_mode == "absmean_raw" else (grouped - mu0)
+            alpha0 = absmean_src.abs().mean(dim=-1, keepdim=True) + 1e-6
+        else:
+            mu0 = self.init_mu
+            alpha0 = self.init_scale
+
+        mu = mu0
         if self.u_mu is not None:
             delta_mu = 2.0 * torch.sigmoid(self.u_mu) - 1.0
-            mu = mu + delta_mu * self.init_scale
+            mu = mu + delta_mu * alpha0
 
-        alpha = self.init_scale
+        alpha = alpha0
         if self.u_scale is not None:
             delta_alpha = (2.0 * torch.sigmoid(self.u_scale)).clamp(min=1e-4)
             alpha = delta_alpha * alpha
@@ -172,20 +265,48 @@ class CATQTernaryParametrization(nn.Module):
             threshold = threshold * delta_thd
         return grouped, mu, alpha_bf16_f32, threshold
 
+    def _sharpness(self, p: float) -> tuple[int, float]:
+        if p <= 0.0:
+            return 0, 1.0
+        if p <= self.gamma and self.gamma < 1.0:
+            r = p / self.gamma
+            return 1, max((r**self.phi_x_n) * self.s0, 1e-3)
+        if p < 1.0 and self.gamma == 1.0:
+            return 1, max((p**self.phi_x_n) * self.s0, 1e-3)
+        return 2, max(self.s0, 1e-3)
+
     def forward(self, base_weight: torch.Tensor) -> torch.Tensor:
         if self.bypass_to_clean:
             return base_weight
+        if self.proxy_weight is not None:
+            return self.proxy_weight
+        stage, s = self._sharpness(float(self.progress))
+        if base_weight.is_cuda and torch.is_grad_enabled():
+            with torch.no_grad():
+                self._st_buf[0] = s
+                self._st_buf[1] = 1.0 / (2.0 * math.tanh(max(s, 1e-3)))
+            return _compiled_catq_step(
+                base_weight,
+                self.lora_A,
+                self.lora_B,
+                self.lora_scaling,
+                self.u_mu,
+                self.u_scale,
+                self.u_round,
+                self.init_mu,
+                self.init_scale,
+                self._st_buf,
+                self.group_size,
+                self._scale_mode_code,
+                self.shift_mu,
+                self.init_round_thd,
+                stage,
+            )
         grouped, mu, alpha, threshold = self._effective_factors(base_weight)
         w_hat = (grouped - mu) / alpha.clamp(min=1e-7)
-        p = float(self.progress)
-        if p <= 0.0:
+        if stage == 0:
             q_grouped = grouped
-        elif p <= self.gamma and self.gamma < 1.0:
-            s = max((p / self.gamma) * self.s0, 0.25)
-            t_soft = soft_ternarize(w_hat, s, threshold)
-            q_grouped = t_soft * alpha
-        elif p < 1.0 and self.gamma == 1.0:
-            s = max(p * self.s0, 0.25)
+        elif stage == 1:
             t_soft = soft_ternarize(w_hat, s, threshold)
             q_grouped = t_soft * alpha
         else:
@@ -247,6 +368,53 @@ class CATQTernaryParametrization(nn.Module):
             self.progress = prev_p
 
 
+def _build_slider_windows(
+    num_layers: int,
+    window_size: int,
+    stride: int,
+    fill_window_size: int = 0,
+) -> list[tuple[int, int, int]]:
+    """Build `(w_start, w_end, commit_end)` windows matching SliderQuant (`sliderquant.py:437-466`)."""
+    if fill_window_size > 0 and num_layers >= max(2 * fill_window_size, window_size + 1):
+        fw = int(fill_window_size)
+        start_sched = [(0, i + 1) for i in range(fw)]
+        start_len = max(fw - stride, 0)
+        end_sched = [(num_layers - fw + i, num_layers) for i in range(fw)]
+        end_len = max(fw - stride, 0)
+        mid_len = num_layers - start_len - end_len
+        mid_sched: list[tuple[int, int]] = []
+        if mid_len > 0:
+            mid_rounds = max(math.ceil((mid_len - window_size) / stride) + 1, 1)
+            for r in range(mid_rounds):
+                s = r * stride + start_len
+                e = min(s + window_size, num_layers)
+                if s < num_layers:
+                    mid_sched.append((s, e))
+        raw = start_sched + mid_sched + end_sched
+        # Filter any duplicate consecutive ranges while preserving monotonic `w_start`
+        dedup: list[tuple[int, int]] = []
+        for seg in raw:
+            if not dedup or seg != dedup[-1]:
+                dedup.append(seg)
+        windows: list[tuple[int, int, int]] = []
+        for idx, (ws, we) in enumerate(dedup):
+            commit_to = dedup[idx + 1][0] if idx + 1 < len(dedup) else num_layers
+            commit_to = max(ws, min(commit_to, we))
+            windows.append((ws, we, commit_to))
+        return windows
+
+    windows = []
+    w0 = 0
+    while w0 < num_layers:
+        w1 = min(w0 + window_size, num_layers)
+        commit_to = num_layers if w1 == num_layers else min(w0 + stride, w1)
+        windows.append((w0, w1, commit_to))
+        if w1 == num_layers:
+            break
+        w0 = commit_to
+    return windows
+
+
 def build_catq_bank(
     model: nn.Module,
     calib_rows: list[torch.Tensor],
@@ -257,14 +425,20 @@ def build_catq_bank(
     hadamard_block_size: int = 64,
     window_size: int = 4,
     stride: int = 2,
+    fill_window_size: int = 4,
     epochs: int = 20,
     batch_size: int = 4,
+    grad_accum_steps: int = 1,
     lora_rank: int = 64,
-    lm_lr: float = 3e-3,
-    lora_lr: float = 6e-4,
-    init_scale_mode: str = "mse",
+    lm_lr: float = 0.0135,
+    lora_lr: float = 0.0027,
+    overlap_lr_mult: float = 1.0,
+    init_scale_mode: str = "absmean",
     s0: float = 30.0,
     gamma: float = 0.8,
+    phi_x_n: float = 3.0,
+    loss_function: str = "huber",
+    huber_loss_max: float = 0.9,
     grad_clip: float = 1.0,
     dampening_frac: float = 0.01,
     seed: int = 42,
@@ -397,20 +571,18 @@ def build_catq_bank(
         return out_rows
 
     # Build sliding windows covering [0, num_layers)
-    windows: list[tuple[int, int, int]] = []  # (w_start, w_end, commit_end)
-    w0 = 0
-    while w0 < num_layers:
-        w1 = min(w0 + window_size, num_layers)
-        commit_to = num_layers if w1 == num_layers else min(w0 + stride, w1)
-        windows.append((w0, w1, commit_to))
-        if w1 == num_layers:
-            break
-        w0 = commit_to
+    windows = _build_slider_windows(
+        num_layers=num_layers,
+        window_size=window_size,
+        stride=stride,
+        fill_window_size=fill_window_size,
+    )
 
-    had_hooks = attach_online_hadamard_hooks(model, groups, hadamard_block_size)
+    had_hooks = attach_fast_hadamard_hooks(model, groups, hadamard_block_size)
     active_params: dict[int, dict[str, tuple[nn.Linear, CATQTernaryParametrization, torch.Tensor]]] = {}
     group_costs: list[tuple[int, ...]] = [() for _ in groups]
     matrix_summaries: dict[str, list[dict]] = {}
+    window_logs: list[dict] = []
     rng = torch.Generator().manual_seed(seed)
 
     t0 = time.time()
@@ -447,15 +619,16 @@ def build_catq_bank(
                             init_scale_mode=init_scale_mode,
                             s0=s0,
                             gamma=gamma,
+                            phi_x_n=phi_x_n,
                         )
                         parametrize.register_parametrization(lin, "weight", catq_p, unsafe=True)
                         l_map[m_name] = (lin, catq_p, clean_w_cpu)
                 active_params[l_idx] = l_map
 
-            # 2c. Build AdamW parameter groups (warmed overlap layers get 0.25x LR and stay in Stage 2)
+            # 2c. Build AdamW parameter groups (official SliderQuant applies 1.0x LR across active sub_layers)
             opt_groups: list[dict] = []
             for l_idx in range(w_start, w_end):
-                lr_mult = 1.0 if l_idx in fresh_layers else 0.25
+                lr_mult = 1.0 if l_idx in fresh_layers else float(overlap_lr_mult)
                 lm_ps: list[nn.Parameter] = []
                 lora_ps: list[nn.Parameter] = []
                 for _lin, catq_p, _cw in active_params[l_idx].values():
@@ -483,15 +656,22 @@ def build_catq_bank(
                     )
 
             all_trainable = [p for pg in opt_groups for p in pg["params"]]
-            optimizer = torch.optim.AdamW(opt_groups, betas=(0.9, 0.95)) if opt_groups else None
+            optimizer = (
+                torch.optim.AdamW(opt_groups, betas=(0.9, 0.999), eps=1e-12, fused=(device.type == "cuda"))
+                if opt_groups
+                else None
+            )
+            # Scale backward loss by 1e4 so small-norm shallow layers (|grad| ~ 1e-11 on Qwen3.5-2B L0)
+            # stay cleanly above AdamW's eps=1e-12 and FP32 v_t=g^2 subnormal range.
+            loss_scale = 1e4
 
-            # Wrap window layers in gradient checkpointing only when VRAM headroom is tight (<32 GiB free)
+            # Wrap window layers in gradient checkpointing only when VRAM headroom is tight (<16 GiB free)
             free_gib = (
                 torch.cuda.mem_get_info(device)[0] / (1024**3)
                 if device.type == "cuda" and torch.cuda.is_available()
                 else 0.0
             )
-            use_ckpt = (w_end - w_start) > 1 and free_gib < 32.0
+            use_ckpt = (w_end - w_start) > 1 and free_gib < 16.0
             orig_fwds = []
             for l_idx in range(w_start, w_end):
                 lyr = text_model.layers[l_idx]
@@ -507,77 +687,156 @@ def build_catq_bank(
 
             sorted_by_len = sorted(range(n_seqs), key=lambda i: (row_lens[i], i))
             tight_batches = [sorted_by_len[b0 : b0 + batch_size] for b0 in range(0, n_seqs, batch_size)]
-            steps_per_epoch = len(tight_batches)
+            eff_accum = max(1, min(int(grad_accum_steps), len(tight_batches)))
+            steps_per_epoch = math.ceil(len(tight_batches) / eff_accum)
             total_steps = max(epochs * steps_per_epoch, 1)
             global_step = 0
-            last_loss = 0.0
+            last_loss_t: torch.Tensor | None = None
             first_loss: float | None = None
+            huber_delta = 0.1 + (win_idx / max(len(windows), 1)) * float(huber_loss_max)
+            win_pairs = [
+                (lin, catq_p)
+                for l_idx in range(w_start, w_end)
+                for lin, catq_p, _cw in active_params[l_idx].values()
+            ]
+
+            # Pre-pack window input/target microbatches once instead of re-concatenating every epoch
+            win_cache_gpu = device.type == "cuda" and (
+                torch.cuda.mem_get_info(device)[0] > (hidden_bytes * 2 + 18 * (1024**3))
+            )
+            win_batches: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]] = []
+            for b_idxs in tight_batches:
+                hq_b, vm_b = _pack_rows(quant_rows, b_idxs)
+                ht_b, _ = _pack_rows(fp_target_rows, b_idxs)
+                if not win_cache_gpu and device.type == "cuda":
+                    hq_b = hq_b.cpu().pin_memory()
+                    ht_b = ht_b.cpu().pin_memory()
+                    vm_b = vm_b.cpu().pin_memory() if vm_b is not None else None
+                win_batches.append((hq_b, ht_b, vm_b))
 
             try:
                 for _ep in range(epochs):
                     b_order = torch.randperm(len(tight_batches), generator=rng).tolist()
-                    for b_i in b_order:
+                    for g0 in range(0, len(b_order), eff_accum):
+                        sub_b_idxs = b_order[g0 : g0 + eff_accum]
+                        n_sub = len(sub_b_idxs)
                         global_step += 1
                         prog = global_step / total_steps
-                        lr_scale = max(1.0 - (global_step - 1) / max(total_steps, 1), 0.05)
+                        lr_scale = max(1.0 - (global_step - 1) / max(total_steps, 1), 0.0)
                         if optimizer is not None:
                             for pg in optimizer.param_groups:
                                 pg["lr"] = pg["base_lr"] * lr_scale
+                            optimizer.zero_grad(set_to_none=True)
 
                         for l_idx in range(w_start, w_end):
                             l_prog = prog if l_idx in fresh_layers else 1.0
                             for _lin, catq_p, _cw in active_params[l_idx].values():
                                 catq_p.progress = l_prog
 
-                        b_idxs = tight_batches[b_i]
-                        h_q, vmask = _pack_rows(quant_rows, b_idxs)
-                        h_t, _ = _pack_rows(fp_target_rows, b_idxs)
-                        pos_emb, text_pos = _get_pos(h_q.shape[1], h_q.shape[0], h_q)
+                        use_proxy = n_sub > 1 and optimizer is not None and len(win_pairs) > 0
+                        proxies: list[torch.Tensor] = []
+                        if use_proxy:
+                            for lin, catq_p in win_pairs:
+                                catq_p.proxy_weight = None
+                                with torch.no_grad():
+                                    w_val = catq_p(lin.parametrizations.weight.original)
+                                pw = w_val.detach().requires_grad_(True)
+                                catq_p.proxy_weight = pw
+                                proxies.append(pw)
 
-                        h_cur = h_q
-                        for l_idx in range(w_start, w_end):
-                            res = text_model.layers[l_idx](
-                                h_cur,
-                                position_embeddings=pos_emb,
-                                attention_mask=None,
-                                position_ids=text_pos,
-                                past_key_values=None,
-                                use_cache=False,
-                            )
-                            h_cur = res[0] if isinstance(res, tuple) else res
+                        step_loss_acc: torch.Tensor | None = None
+                        try:
+                            for b_i in sub_b_idxs:
+                                hq_src, ht_src, vm_src = win_batches[b_i]
+                                h_q = (
+                                    hq_src
+                                    if hq_src.device == device
+                                    else hq_src.to(device=device, non_blocking=True)
+                                )
+                                h_t = (
+                                    ht_src
+                                    if ht_src.device == device
+                                    else ht_src.to(device=device, non_blocking=True)
+                                )
+                                vmask = (
+                                    vm_src
+                                    if (vm_src is None or vm_src.device == device)
+                                    else vm_src.to(device=device, non_blocking=True)
+                                )
+                                pos_emb, text_pos = _get_pos(h_q.shape[1], h_q.shape[0], h_q)
 
-                        if vmask is not None:
-                            pred_f32 = h_cur[vmask].float()
-                            targ_f32 = h_t[vmask].float()
-                        else:
-                            pred_f32 = h_cur.float()
-                            targ_f32 = h_t.float()
+                                h_cur = h_q
+                                for l_idx in range(w_start, w_end):
+                                    res = text_model.layers[l_idx](
+                                        h_cur,
+                                        position_embeddings=pos_emb,
+                                        attention_mask=None,
+                                        position_ids=text_pos,
+                                        past_key_values=None,
+                                        use_cache=False,
+                                    )
+                                    h_cur = res[0] if isinstance(res, tuple) else res
 
-                        rms = targ_f32.square().mean().sqrt().clamp(min=1e-4).detach()
-                        loss = F.huber_loss(pred_f32 / rms, targ_f32 / rms, delta=1.0)
+                                if vmask is not None:
+                                    pred_f32 = h_cur[vmask].float()
+                                    targ_f32 = h_t[vmask].float()
+                                else:
+                                    pred_f32 = h_cur.float()
+                                    targ_f32 = h_t.float()
+
+                                if loss_function == "mse":
+                                    mb_loss = F.mse_loss(pred_f32, targ_f32)
+                                elif loss_function == "huber":
+                                    mb_loss = F.huber_loss(pred_f32, targ_f32, delta=huber_delta)
+                                else:
+                                    raise ValueError(f"Unsupported loss_function={loss_function!r}")
+
+                                unscaled_loss = mb_loss / n_sub
+                                if optimizer is not None:
+                                    (unscaled_loss * loss_scale).backward()
+                                step_loss_acc = (
+                                    unscaled_loss.detach()
+                                    if step_loss_acc is None
+                                    else (step_loss_acc + unscaled_loss.detach())
+                                )
+                        finally:
+                            if use_proxy:
+                                for _lin, catq_p in win_pairs:
+                                    catq_p.proxy_weight = None
+
+                        if use_proxy:
+                            live_ws: list[torch.Tensor] = []
+                            live_gs: list[torch.Tensor] = []
+                            for (lin, catq_p), pw in zip(win_pairs, proxies, strict=True):
+                                if pw.grad is not None:
+                                    live_ws.append(catq_p(lin.parametrizations.weight.original))
+                                    live_gs.append(pw.grad)
+                            if live_ws:
+                                torch.autograd.backward(live_ws, grad_tensors=live_gs)
+                            del proxies, live_ws, live_gs
+
                         if optimizer is not None:
-                            optimizer.zero_grad(set_to_none=True)
-                            loss.backward()
                             if grad_clip > 0.0 and all_trainable:
-                                torch.nn.utils.clip_grad_norm_(all_trainable, grad_clip)
+                                torch.nn.utils.clip_grad_norm_(all_trainable, grad_clip * loss_scale)
                             optimizer.step()
 
-                        loss_val = float(loss.detach().item())
-                        if first_loss is None:
-                            first_loss = loss_val
-                        last_loss = loss_val
+                        if step_loss_acc is not None:
+                            if first_loss is None:
+                                first_loss = float(step_loss_acc.item())
+                            last_loss_t = step_loss_acc
             finally:
+                for _lin, catq_p in win_pairs:
+                    catq_p.proxy_weight = None
                 for lyr, orig_fn in orig_fwds:
                     lyr.forward = orig_fn
 
+            last_loss = float(last_loss_t.item()) if last_loss_t is not None else 0.0
+            del win_batches
             del fp_target_rows
             if optimizer is not None:
                 del optimizer
 
             # 2d. Advance clean `fp_rows` from `w_start` to `commit_end` BEFORE modifying committed layers!
-            # First temporarily disable parametrization on `[w_start, commit_end)`? Wait: `active_params` holds
-            # `clean_w_cpu`, or even simpler: remove parametrization on `[w_start, commit_end)` to restore clean
-            # base weights, advance `fp_rows`, solve optional `extra_opts`, and install frozen ternary weights!
             committed_extracted: dict[int, dict[str, dict]] = {}
             for l_idx in range(w_start, commit_end):
                 l_ext: dict[str, dict] = {}
@@ -588,7 +847,7 @@ def build_catq_bank(
                 committed_extracted[l_idx] = l_ext
 
             # Now `[w_start, commit_end)` has exact clean pre-LoRA rotated base weights -> advance `fp_rows`!
-            if commit_end < num_layers:
+            if commit_end > w_start and commit_end < num_layers:
                 fp_rows = _run_layers_on_rows(fp_rows, w_start, commit_end)
 
             # Finalize each committed layer sequentially (`l_idx` in `w_start .. commit_end - 1`)
@@ -738,19 +997,44 @@ def build_catq_bank(
             if device.type == "cuda":
                 torch.cuda.empty_cache()
 
-            avg_z = sum(
-                c["zero_density"] for l_ext in committed_extracted.values() for c in l_ext.values()
-            ) / max(sum(len(l_ext) for l_ext in committed_extracted.values()), 1)
+            if committed_extracted:
+                avg_z = sum(
+                    c["zero_density"] for l_ext in committed_extracted.values() for c in l_ext.values()
+                ) / max(sum(len(l_ext) for l_ext in committed_extracted.values()), 1)
+                committed_str = f"{w_start}..{commit_end - 1}"
+            else:
+                z_vals: list[float] = []
+                with torch.no_grad():
+                    for l_idx in range(w_start, w_end):
+                        for lin, catq_p, _cw in active_params[l_idx].values():
+                            bw = lin.parametrizations.weight.original
+                            grouped, mu, alpha, thd = catq_p._effective_factors(bw)
+                            wh = (grouped - mu) / alpha.clamp(min=1e-7)
+                            tc = torch.clamp(torch.round(wh / (2.0 * thd).clamp(min=1e-6)), -1.0, 1.0)
+                            z_vals.append(float((tc == 0).float().mean().item()))
+                avg_z = sum(z_vals) / max(len(z_vals), 1)
+                committed_str = "none"
+
+            wlog = {
+                "window": win_idx,
+                "layers": f"{w_start}..{w_end - 1}",
+                "committed": committed_str,
+                "first_loss": round(first_loss or 0.0, 6),
+                "last_loss": round(last_loss, 6),
+                "mean_zero_density": round(avg_z, 4),
+                "elapsed_s": round(time.time() - wt0, 2),
+            }
+            window_logs.append(wlog)
             log_event(
                 "CATQ_WINDOW_DONE",
                 window=win_idx,
                 total_windows=len(windows),
-                layers=f"{w_start}..{w_end - 1}",
-                committed=f"{w_start}..{commit_end - 1}",
-                first_loss=round(first_loss or 0.0, 6),
-                last_loss=round(last_loss, 6),
-                mean_zero_density=round(avg_z, 4),
-                elapsed_s=round(time.time() - wt0, 2),
+                layers=wlog["layers"],
+                committed=committed_str,
+                first_loss=wlog["first_loss"],
+                last_loss=wlog["last_loss"],
+                mean_zero_density=wlog["mean_zero_density"],
+                elapsed_s=wlog["elapsed_s"],
             )
     finally:
         for l_map in list(active_params.values()):
@@ -766,15 +1050,22 @@ def build_catq_bank(
         "catq_config": {
             "window_size": window_size,
             "stride": stride,
+            "fill_window_size": fill_window_size,
             "epochs": epochs,
             "batch_size": batch_size,
+            "grad_accum_steps": grad_accum_steps,
             "lora_rank": lora_rank,
             "lm_lr": lm_lr,
             "lora_lr": lora_lr,
+            "overlap_lr_mult": overlap_lr_mult,
             "init_scale_mode": init_scale_mode,
             "s0": s0,
             "gamma": gamma,
+            "phi_x_n": phi_x_n,
+            "loss_function": loss_function,
+            "huber_loss_max": huber_loss_max,
         },
+        "window_logs": window_logs,
         "options": [
             {
                 "name": o.name,

@@ -134,6 +134,103 @@ def test_normalize_messages_is_idempotent_with_tool_calls():
     assert twice[1]["tool_calls"] == [{"name": "get_weather", "arguments": {"city": "Tokyo"}}]
 
 
+def test_render_conversation_cross_template_and_tools(tmp_path):
+    from warp_quant.data import get_calibration_dataset, normalize_messages, render_conversation
+
+    raw = [
+        {"role": "user", "content": "Check weather in Tokyo."},
+        {
+            "role": "assistant",
+            "reasoning_content": "Call get_weather for Tokyo.",
+            "content": "",
+            "tool_calls": [{"name": "get_weather", "arguments": {"city": "Tokyo"}}],
+        },
+        {"role": "tool", "name": "get_weather", "tool_call_id": "call_1", "content": '{"temp_c": 22}'},
+        {"role": "assistant", "reasoning_content": "Report 22C.", "content": "It is 22°C in Tokyo."},
+    ]
+    norm = normalize_messages(raw)
+    assert norm[1]["reasoning_content"] == "Call get_weather for Tokyo."
+    assert norm[2]["name"] == "get_weather"
+    assert norm[2]["tool_call_id"] == "call_1"
+
+    class _FakeInlineProc:
+        chat_template = "{% for m in messages %}{{ m.content }}{% endfor %}"
+
+        def apply_chat_template(self, msgs, tokenize=False, tools=None, **kw):
+            parts = [f"TOOLS:{len(tools)}" if tools else "NO_TOOLS"]
+            for m in msgs:
+                assert "reasoning_content" not in m
+                parts.append(f"{m['role']}:{m['content']}")
+            return "|".join(parts)
+
+    class _FakeQwen38Proc:
+        chat_template = (
+            "{% if enable_thinking %}{% endif %}{{ reasoning_effort }}{{ message.reasoning_content }}"
+        )
+
+        def apply_chat_template(
+            self, msgs, tokenize=False, tools=None, enable_thinking=None, reasoning_effort=None
+        ):
+            parts = [f"et={enable_thinking}", f"eff={reasoning_effort}", f"tools={len(tools or [])}"]
+            for m in msgs:
+                parts.append(f"{m['role']}:rc={m.get('reasoning_content', '')}:c={m['content']}")
+            return "|".join(parts)
+
+    tools = [{"type": "function", "function": {"name": "get_weather", "parameters": {"type": "object"}}}]
+    inline_out = render_conversation(_FakeInlineProc(), raw, tools=tools)
+    assert "TOOLS:1" in inline_out
+    assert "<think>\nCall get_weather for Tokyo.\n</think>" in inline_out
+    assert "<think>\nReport 22C.\n</think>\n\nIt is 22°C in Tokyo." in inline_out
+
+    q38_out = render_conversation(_FakeQwen38Proc(), raw, tools=tools, reasoning_effort="low")
+    assert "eff=low" in q38_out and "tools=1" in q38_out
+    assert "rc=Report 22C.:c=It is 22°C in Tokyo." in q38_out
+
+    q38_off = render_conversation(
+        _FakeQwen38Proc(),
+        [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+        thinking_mode="off",
+    )
+    assert "et=False" in q38_off
+
+    # Verify get_calibration_dataset handles heterogeneous `tools` schemas without PyArrow schema errors
+    jsonl = tmp_path / "calib.jsonl"
+    rows = [
+        {"conversations": raw, "tools": tools, "thinking_mode": "low", "reasoning_effort": "low"},
+        {
+            "conversations": [
+                {"role": "user", "content": "Hello"},
+                {"role": "assistant", "content": "World"},
+            ],
+            "thinking_mode": "off",
+        },
+        {
+            "conversations": raw[:2],
+            "tools": [
+                {"type": "function", "function": {"name": "other_fn", "parameters": {"required": ["x"]}}}
+            ],
+            "thinking_mode": "full",
+        },
+    ]
+    jsonl.write_text(
+        "\n".join([json.dumps(rows[0]), "{malformed json", json.dumps(rows[1]), json.dumps(rows[2])]) + "\n",
+        encoding="utf-8",
+    )
+
+    class _FakeTok:
+        truncation_side = "right"
+
+        def __call__(self, text, **kw):
+            ids = list(range(1, min(len(text.split()) + 2, kw.get("max_length", 128))))
+            return {"input_ids": ids, "attention_mask": [1] * len(ids)}
+
+    class _FakeProc(_FakeQwen38Proc):
+        tokenizer = _FakeTok()
+
+    ds = get_calibration_dataset(_FakeProc(), jsonl, num_samples=10, max_seq_length=128)
+    assert len(ds) == 3
+
+
 def test_aggregate_weighted_kl_includes_chat_long():
     from warp_quant.data import aggregate_weighted_kl
 

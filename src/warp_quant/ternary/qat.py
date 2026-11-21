@@ -568,6 +568,8 @@ def build_packed_qat_corpus(
     """
     if seq_len < 16:
         raise ValueError(f"seq_len must be >= 16, got {seq_len}")
+    from warp_quant.data import render_conversation
+
     docs: list[list[int]] = []
     eos_id = getattr(tokenizer, "eos_token_id", None)
     for p in jsonl_paths:
@@ -581,7 +583,13 @@ def build_packed_qat_corpus(
                 msgs = obj.get("conversations") or obj.get("messages")
                 if not msgs:
                     continue
-                txt = tokenizer.apply_chat_template(msgs, tokenize=False)
+                txt = render_conversation(
+                    tokenizer,
+                    msgs,
+                    tools=obj.get("tools"),
+                    thinking_mode=obj.get("thinking_mode"),
+                    reasoning_effort=obj.get("reasoning_effort"),
+                )
                 ids = tokenizer.encode(txt, add_special_tokens=False)
                 if len(ids) >= 8:
                     docs.append(ids)

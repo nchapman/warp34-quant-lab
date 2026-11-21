@@ -114,19 +114,36 @@ def add_ternary_subparser(subparsers: argparse._SubParsersAction) -> None:
     )
     p.add_argument("--dampening-frac", type=float, default=0.01)
 
-    # CAT-Q specific hyperparameters
+    # CAT-Q specific hyperparameters (defaults match official IntelChina-AI/BitTern + SliderQuant)
     p.add_argument("--window-size", type=int, default=4, help="CAT-Q sliding window size (layers)")
     p.add_argument("--stride", type=int, default=2, help="CAT-Q sliding window stride (layers)")
-    p.add_argument("--catq-epochs", type=int, default=20, help="CAT-Q optimization epochs per window")
-    p.add_argument("--catq-batch-size", type=int, default=4, help="CAT-Q calibration batch size")
+    p.add_argument(
+        "--fill-window-size",
+        type=int,
+        default=4,
+        help="SliderQuant progressive shallow/deep fill window size (0 to disable)",
+    )
+    p.add_argument("--catq-epochs", type=int, default=60, help="CAT-Q optimization epochs per window")
+    p.add_argument("--catq-batch-size", type=int, default=8, help="CAT-Q calibration microbatch size")
+    p.add_argument(
+        "--catq-grad-accum",
+        type=int,
+        default=8,
+        help="Gradient accumulation microbatches per optimizer step (8 * bs=8 -> global_bs=64)",
+    )
     p.add_argument(
         "--lora-rank", type=int, default=64, help="Pre-quantization merged LoRA rank (0 to disable)"
     )
-    p.add_argument("--lm-lr", type=float, default=3e-3, help="CAT-Q Learnable Modulation learning rate")
-    p.add_argument("--lora-lr", type=float, default=6e-4, help="CAT-Q pre-quant LoRA learning rate")
-    p.add_argument("--init-scale-mode", choices=["mse", "absmean"], default="mse")
+    p.add_argument("--lm-lr", type=float, default=0.0135, help="CAT-Q Learnable Modulation learning rate")
+    p.add_argument("--lora-lr", type=float, default=0.0027, help="CAT-Q pre-quant LoRA learning rate")
+    p.add_argument("--overlap-lr-mult", type=float, default=1.0, help="LR multiplier on overlapped layers")
+    p.add_argument("--init-scale-mode", choices=["absmean", "absmean_raw", "mse"], default="absmean")
     p.add_argument("--s0", type=float, default=30.0, help="Softened Ternarization terminal sharpness s0")
     p.add_argument("--gamma", type=float, default=0.8, help="Fraction of steps in differentiable ST stage")
+    p.add_argument(
+        "--phi-x-n", type=float, default=3.0, help="Exponent n in ST sharpness schedule (t/gamma)^n"
+    )
+    p.add_argument("--catq-loss", choices=["huber", "mse"], default="huber", help="CAT-Q window loss")
 
     # E2E Scale/Norm/GDN-Gate KL QAT & RCO search
     p.add_argument(
@@ -397,14 +414,19 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
                 hadamard_block_size=args.hadamard_block_size,
                 window_size=args.window_size,
                 stride=args.stride,
+                fill_window_size=args.fill_window_size,
                 epochs=args.catq_epochs,
                 batch_size=args.catq_batch_size,
+                grad_accum_steps=args.catq_grad_accum,
                 lora_rank=args.lora_rank,
                 lm_lr=args.lm_lr,
                 lora_lr=args.lora_lr,
+                overlap_lr_mult=args.overlap_lr_mult,
                 init_scale_mode=args.init_scale_mode,
                 s0=args.s0,
                 gamma=args.gamma,
+                phi_x_n=args.phi_x_n,
+                loss_function=args.catq_loss,
                 dampening_frac=args.dampening_frac,
                 seed=args.seed,
             )
