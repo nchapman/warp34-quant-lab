@@ -400,7 +400,7 @@ def pack_5trit_ptq1(codes_int8: torch.Tensor, scales: torch.Tensor) -> dict[str,
     packed = torch.cat([b0, b1, b2], dim=-1).contiguous()  # (N, K // 128, 26) uint8
     return {
         "weight_5trit": packed,
-        "weight_scale": scales.to(torch.float16).contiguous(),
+        "weight_scale": scales.to(torch.float16).clone().contiguous(),
         "weight_shape": torch.tensor([n_out, k_in], dtype=torch.int64),
     }
 
@@ -753,12 +753,17 @@ def import_bonsai_checkpoint(
             print(f"[import-bonsai] Unpacked & inverse-FWHT embed_tokens {tuple(emb_bf16.shape)}", flush=True)
         del emb_codes, emb_scales
 
-        # 2. model.norm & lm_head
+        # 2. model.norm & lm_head (supports tied embed_tokens when language_model.lm_head is absent)
         norm_gamma = f.get_tensor("language_model.model.norm.weight").float()
+        lm_prefix = (
+            "language_model.lm_head"
+            if "language_model.lm_head.weight" in keys
+            else "language_model.model.embed_tokens"
+        )
         lm_codes, lm_scales = unpack_mlx_2bit_ternary(
-            f.get_tensor("language_model.lm_head.weight"),
-            f.get_tensor("language_model.lm_head.scales"),
-            f.get_tensor("language_model.lm_head.biases"),
+            f.get_tensor(f"{lm_prefix}.weight"),
+            f.get_tensor(f"{lm_prefix}.scales"),
+            f.get_tensor(f"{lm_prefix}.biases"),
         )
         if lm_head_bits == 2:
             # Keep lm_head ternary + H_block, fold signs_h into model.norm
