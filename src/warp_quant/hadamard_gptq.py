@@ -1672,6 +1672,82 @@ def _load_gguf_model_for_probe(
     return model
 
 
+class _TernaryEmbeddingW2(nn.Module):
+    """Compact W2A16 ternary embedding with optional inverse block-Hadamard + sign un-folding."""
+
+    def __init__(
+        self,
+        weight_packed: torch.Tensor,
+        weight_scale: torch.Tensor,
+        group_size: int = 128,
+        hadamard_block_size: int = 1024,
+        signs: torch.Tensor | None = None,
+    ) -> None:
+        super().__init__()
+        self.register_buffer("weight_packed", weight_packed, persistent=False)
+        self.register_buffer("weight_scale", weight_scale, persistent=False)
+        self.group_size = int(group_size)
+        self.hadamard_block_size = int(hadamard_block_size)
+        if signs is not None:
+            self.register_buffer("signs", signs.to(dtype=weight_scale.dtype), persistent=False)
+        else:
+            self.signs = None
+
+    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+        from warp_quant.vllm_plugin import fast_block_hadamard, unpack_dequant_uint2b2
+
+        w_p = self.weight_packed[input_ids]
+        w_s = self.weight_scale[input_ids]
+        out = unpack_dequant_uint2b2(w_p, w_s, group_size=self.group_size, out_dtype=w_s.dtype)
+        if self.hadamard_block_size > 1:
+            out = fast_block_hadamard(out, self.hadamard_block_size)
+        if self.signs is not None:
+            out = out * self.signs
+        return out
+
+
+def _attach_ternary_embed_w2(model: nn.Module, path: Path, embed_w2_cfg: dict, device: str) -> None:
+    """Replace `embed_tokens` with `_TernaryEmbeddingW2` loaded from checkpoint safetensors."""
+    from safetensors import safe_open
+
+    ckpt_root = path.resolve()
+    index_path = ckpt_root / "model.safetensors.index.json"
+    prefix = "model.language_model.embed_tokens"
+    p_key, s_key = f"{prefix}.weight_packed", f"{prefix}.weight_scale"
+    if index_path.exists():
+        wmap = json.loads(index_path.read_text()).get("weight_map", {})
+        if not isinstance(wmap, dict):
+            raise ValueError(f"Malformed weight_map in {index_path}")
+        if p_key not in wmap:
+            prefix = "model.embed_tokens"
+            p_key, s_key = f"{prefix}.weight_packed", f"{prefix}.weight_scale"
+        if p_key not in wmap or s_key not in wmap:
+            raise ValueError(f"Missing ternary embed tensors ({p_key}, {s_key}) in {index_path}")
+        shard_p = (ckpt_root / str(wmap[p_key])).resolve()
+        shard_s = (ckpt_root / str(wmap[s_key])).resolve()
+        if not shard_p.is_relative_to(ckpt_root) or not shard_s.is_relative_to(ckpt_root):
+            raise ValueError(f"Shard path escapes checkpoint directory: {ckpt_root}")
+    else:
+        shard_p = shard_s = ckpt_root / "model.safetensors"
+
+    with safe_open(str(shard_p), framework="pt", device=device) as fp:
+        w_packed = fp.get_tensor(p_key)
+    with safe_open(str(shard_s), framework="pt", device=device) as fs:
+        w_scale = fs.get_tensor(s_key)
+
+    signs_raw = embed_w2_cfg.get("signs")
+    signs = torch.tensor(signs_raw, device=device, dtype=w_scale.dtype) if signs_raw is not None else None
+    emb_mod = _TernaryEmbeddingW2(
+        w_packed,
+        w_scale,
+        group_size=int(embed_w2_cfg.get("group_size", 128)),
+        hadamard_block_size=int(embed_w2_cfg.get("hadamard_block_size", 1024)),
+        signs=signs,
+    )
+    lang = getattr(getattr(model, "model", model), "language_model", getattr(model, "model", model))
+    lang.embed_tokens = emb_mod
+
+
 def load_quant_model_with_transforms(
     path: str | Path,
     device: str = "cuda:0",
@@ -1702,6 +1778,10 @@ def load_quant_model_with_transforms(
 
     _apply_rco_code_offsets(model, path)
 
+    embed_w2_cfg = raw_cfg.get("quantization_config", {}).get("warp_quant_embed_w2")
+    if isinstance(embed_w2_cfg, dict):
+        _attach_ternary_embed_w2(model, path, embed_w2_cfg, device)
+
     tcfg_dict = raw_cfg.get("quantization_config", {}).get("transform_config")
     if tcfg_dict and tcfg_dict.get("config_groups"):
         full_tcfg = TransformConfig.model_validate(tcfg_dict)
@@ -1719,6 +1799,36 @@ def load_quant_model_with_transforms(
                 )
         if online_groups:
             apply_transform_config(model, TransformConfig(config_groups=online_groups))
+            input_signs = raw_cfg.get("quantization_config", {}).get("warp_quant_input_signs")
+            if isinstance(input_signs, dict) and input_signs:
+                from compressed_tensors.utils import match_named_modules
+
+                for sname, svals in input_signs.items():
+                    scheme = online_groups.get(sname)
+                    if scheme is None:
+                        continue
+                    s_cpu = torch.tensor(svals, dtype=torch.float32)
+                    cache: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
+
+                    def _make_sign_hook(
+                        _s_cpu: torch.Tensor = s_cpu,
+                        _cache: dict[tuple[torch.device, torch.dtype], torch.Tensor] = cache,
+                    ):
+                        def _hook(_mod: nn.Module, inputs: tuple[torch.Tensor, ...]):
+                            x = inputs[0]
+                            key = (x.device, x.dtype)
+                            s_dev = _cache.get(key)
+                            if s_dev is None:
+                                s_dev = _s_cpu.to(device=x.device, dtype=x.dtype)
+                                _cache[key] = s_dev
+                            return (x * s_dev, *inputs[1:])
+
+                        return _hook
+
+                    hook_fn = _make_sign_hook()
+                    for apply_arg in scheme.apply:
+                        for _, mod in match_named_modules(model, apply_arg.targets, apply_arg.ignore):
+                            mod.register_forward_pre_hook(hook_fn, prepend=True)
             if cls.__name__ == "Qwen3_5MoeForConditionalGeneration" and "v" in online_groups:
                 had_dim = online_groups["v"].head_dim
                 v_targets = " ".join(t for a in online_groups["v"].apply for t in a.targets)

@@ -509,6 +509,30 @@ def _patch_ct_linear_transform() -> None:
         if part_id not in self.weight.partitions:
             return value
         tfm = self.transforms[part_id]
+        raw_signs = getattr(tfm.scheme, "_warp_quant_input_signs", None)
+        if raw_signs is not None:
+            tp_size = getattr(self, "_warp_quant_tp_size", 1)
+            tp_rank = getattr(self, "_warp_quant_tp_rank", 0)
+            part_len = value.shape[-1]
+            sign_cache = getattr(self, "_warp_quant_sign_cache", None)
+            if sign_cache is None:
+                sign_cache = {}
+                self._warp_quant_sign_cache = sign_cache
+            cache_key = (part_id, value.device, value.dtype, part_len, tp_rank)
+            s_dev = sign_cache.get(cache_key)
+            if s_dev is None:
+                if raw_signs.numel() == part_len:
+                    s_slice = raw_signs
+                elif tp_size > 1 and raw_signs.numel() == part_len * tp_size:
+                    s_slice = raw_signs[tp_rank * part_len : (tp_rank + 1) * part_len]
+                else:
+                    raise ValueError(
+                        f"warp_quant_input_signs length {raw_signs.numel()} incompatible with "
+                        f"activation width {part_len} (tp_size={tp_size})"
+                    )
+                s_dev = s_slice.to(device=value.device, dtype=value.dtype)
+                sign_cache[cache_key] = s_dev
+            value = value * s_dev
         if tfm.scheme.type == "hadamard" and tfm.scheme.head_dim is not None:
             head_dim = int(tfm.scheme.head_dim)
             tp_size = getattr(self, "_warp_quant_tp_size", 1)
@@ -616,6 +640,93 @@ def _patch_ct_linear_transform() -> None:
         )
 
     HadamardTransform.__init__ = _ht_init
+
+
+class _WarpQuantTernaryEmbeddingMethod:
+    """vLLM VocabParallelEmbedding method for lossless W2A16 ternary + inverse-FWHT embeddings."""
+
+    def __init__(
+        self,
+        group_size: int = 128,
+        hadamard_block_size: int = 1024,
+        signs: list[int] | list[float] | None = None,
+    ) -> None:
+        self.group_size = int(group_size)
+        self.hadamard_block_size = int(hadamard_block_size)
+        self._signs_cpu = (
+            torch.tensor(signs, dtype=torch.float32) if signs is not None and len(signs) > 0 else None
+        )
+        self._signs_cache: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
+
+    def create_weights(
+        self,
+        layer: torch.nn.Module,
+        input_size_per_partition: int,
+        output_partition_sizes: list[int],
+        input_size: int,
+        output_size: int,
+        params_dtype: torch.dtype,
+        **extra_weight_attrs: Any,
+    ) -> None:
+        del input_size, output_size
+        weight_loader = extra_weight_attrs.get("weight_loader")
+        num_rows = sum(output_partition_sizes)
+        k_packed = input_size_per_partition // 16
+        k_scales = input_size_per_partition // self.group_size
+        try:
+            param_mod = importlib.import_module("vllm.model_executor.parameter")
+            ModelWeightParameter = param_mod.ModelWeightParameter
+            packed_p: torch.nn.Parameter = ModelWeightParameter(
+                data=torch.empty((num_rows, k_packed), dtype=torch.int32),
+                input_dim=1,
+                output_dim=0,
+                weight_loader=weight_loader,
+            )
+            scale_p: torch.nn.Parameter = ModelWeightParameter(
+                data=torch.empty((num_rows, k_scales), dtype=params_dtype),
+                input_dim=1,
+                output_dim=0,
+                weight_loader=weight_loader,
+            )
+        except Exception:
+            packed_p = torch.nn.Parameter(
+                torch.empty((num_rows, k_packed), dtype=torch.int32), requires_grad=False
+            )
+            scale_p = torch.nn.Parameter(
+                torch.empty((num_rows, k_scales), dtype=params_dtype), requires_grad=False
+            )
+
+        shape_p = torch.nn.Parameter(
+            torch.tensor([num_rows, input_size_per_partition], dtype=torch.int64),
+            requires_grad=False,
+        )
+
+        def _shape_loader(param: torch.nn.Parameter, loaded_weight: torch.Tensor) -> None:
+            param.data.copy_(loaded_weight.to(device=param.device, dtype=param.dtype))
+
+        shape_p.weight_loader = _shape_loader
+        layer.register_parameter("weight_packed", packed_p)
+        layer.register_parameter("weight_scale", scale_p)
+        layer.register_parameter("weight_shape", shape_p)
+
+    def process_weights_after_loading(self, layer: torch.nn.Module) -> None:
+        del layer
+
+    def embedding(self, layer: torch.nn.Module, input_: torch.Tensor) -> torch.Tensor:
+        w_packed = layer.weight_packed[input_]
+        w_scale = layer.weight_scale[input_]
+        out_dtype = w_scale.dtype
+        out = unpack_dequant_uint2b2(w_packed, w_scale, group_size=self.group_size, out_dtype=out_dtype)
+        if self.hadamard_block_size > 1:
+            out = fast_block_hadamard(out, self.hadamard_block_size)
+        if self._signs_cpu is not None:
+            key = (out.device, out.dtype)
+            s_dev = self._signs_cache.get(key)
+            if s_dev is None:
+                s_dev = self._signs_cpu.to(device=out.device, dtype=out.dtype)
+                self._signs_cache[key] = s_dev
+            out = out * s_dev
+        return out
 
 
 def _patch_ct_moe_transform() -> None:
@@ -756,6 +867,24 @@ def _patch_ct_moe_transform() -> None:
             instance = orig_from_config(norm_cfg)
             if isinstance(config, dict) and "ple_quantization" in config:
                 instance.ple_quantization = config["ple_quantization"]
+            if isinstance(config, dict) and "warp_quant_input_signs" in config:
+                input_signs = config["warp_quant_input_signs"]
+                instance.warp_quant_input_signs = input_signs
+                tcfg = getattr(instance, "transform_config", None)
+                cgroups = getattr(tcfg, "config_groups", None)
+                if isinstance(input_signs, dict) and isinstance(cgroups, dict):
+                    for sname, svals in input_signs.items():
+                        scheme = cgroups.get(sname)
+                        if scheme is not None:
+                            object.__setattr__(
+                                scheme,
+                                "_warp_quant_input_signs",
+                                torch.tensor(svals, dtype=torch.float32),
+                            )
+            if isinstance(config, dict) and "warp_quant_embed_w2" in config:
+                instance.warp_quant_embed_w2 = config["warp_quant_embed_w2"]
+            if isinstance(config, dict) and "warp_quant_lm_head_hadamard" in config:
+                instance.warp_quant_lm_head_hadamard = int(config["warp_quant_lm_head_hadamard"])
             return instance
 
         CompressedTensorsConfig.from_config = _from_config
@@ -772,12 +901,36 @@ def _patch_ct_moe_transform() -> None:
         return getattr(mk, "fused_experts", None) or getattr(mk, "experts", None)
 
     def _get_quant_method(self: Any, layer: torch.nn.Module, prefix: str) -> Any:
+        embed_w2 = getattr(self, "warp_quant_embed_w2", None)
+        if isinstance(embed_w2, dict) and (prefix == "embed_tokens" or prefix.endswith(".embed_tokens")):
+            return _WarpQuantTernaryEmbeddingMethod(
+                group_size=int(embed_w2.get("group_size", 128)),
+                hadamard_block_size=int(embed_w2.get("hadamard_block_size", 1024)),
+                signs=embed_w2.get("signs"),
+            )
         if isinstance(layer, RoutedExperts) and self.transform_config is not None:
             if getattr(layer, "ct_transforms", None) is None:
                 w13_hd, w2_hd = _resolve_moe_hadamard_dims(self.transform_config, prefix, layer)
                 if w13_hd is not None or w2_hd is not None:
                     layer.ct_transforms = _MoEHadamardTransform(w13_hd, w2_hd)
         method = orig_get_quant_method(self, layer, prefix)
+        lm_had = int(getattr(self, "warp_quant_lm_head_hadamard", 0) or 0)
+        if (
+            lm_had > 1
+            and method is not None
+            and (prefix == "lm_head" or prefix.endswith(".lm_head"))
+            and not getattr(method, "_warp_quant_lm_had_wrapped", False)
+            and callable(getattr(method, "apply", None))
+        ):
+            orig_apply = method.apply
+
+            def _lm_head_apply(
+                lyr: torch.nn.Module, x: torch.Tensor, bias: torch.Tensor | None = None
+            ) -> torch.Tensor:
+                return orig_apply(lyr, fast_block_hadamard(x, lm_had), bias)
+
+            method.apply = _lm_head_apply
+            method._warp_quant_lm_had_wrapped = True
         if isinstance(layer, RoutedExperts) and method is not None:
             cls = method.__class__
             if not getattr(cls, "_warp_quant_moe_process_wrapped", False):
