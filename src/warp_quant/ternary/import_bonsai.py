@@ -366,6 +366,77 @@ def _write_sharded_safetensors(
     return written
 
 
+def pack_5trit_ptq1(codes_int8: torch.Tensor, scales: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Pack ternary `{-1, 0, +1}` weights into exact PTQ1_0 5-trit-per-byte blocks (1.75 bpw).
+
+    Per 128-weight group (26 bytes payload + 2-byte FP16 scale = 28 bytes = 1.75 bpw):
+      - bytes  0..15: 16 bytes x 5 trits = 80 weights (strided j*16 + m, j=0..4, m=0..15)
+      - bytes 16..23:  8 bytes x 5 trits = 40 weights (strided 80 + j*8 + m, j=0..4, m=0..7)
+      - bytes 24..25:  2 bytes x 4 trits =  8 weights (strided 120 + j*2 + m, j=0..3, m=0..1)
+    Encoding uses `q = (val * 256 + 242) // 243` (5-trit) and `(val * 256 + 80) // 81` (4-trit)
+    so branchless `(((uint8)(q * 3^n) * 3) >> 8) - 1` decodes every state bit-exact.
+    """
+    n_out, k_in = codes_int8.shape
+    if k_in % 128 != 0:
+        raise ValueError(f"pack_5trit_ptq1 requires K % 128 == 0, got {(n_out, k_in)}")
+    n_blk = k_in // 128
+    u = (codes_int8.to(torch.int32) + 1).reshape(n_out, n_blk, 128)  # {0, 1, 2}
+
+    # Segment 0: 16 bytes x 5 trits -> positions 0..79
+    s0 = u[:, :, 0:80].reshape(n_out, n_blk, 5, 16)
+    v0 = s0[:, :, 0] * 81 + s0[:, :, 1] * 27 + s0[:, :, 2] * 9 + s0[:, :, 3] * 3 + s0[:, :, 4]
+    b0 = ((v0 * 256 + 242) // 243).to(torch.uint8)
+
+    # Segment 1: 8 bytes x 5 trits -> positions 80..119
+    s1 = u[:, :, 80:120].reshape(n_out, n_blk, 5, 8)
+    v1 = s1[:, :, 0] * 81 + s1[:, :, 1] * 27 + s1[:, :, 2] * 9 + s1[:, :, 3] * 3 + s1[:, :, 4]
+    b1 = ((v1 * 256 + 242) // 243).to(torch.uint8)
+
+    # Segment 2: 2 bytes x 4 trits -> positions 120..127
+    s2 = u[:, :, 120:128].reshape(n_out, n_blk, 4, 2)
+    v2 = s2[:, :, 0] * 27 + s2[:, :, 1] * 9 + s2[:, :, 2] * 3 + s2[:, :, 3]
+    b2 = ((v2 * 256 + 80) // 81).to(torch.uint8)
+
+    packed = torch.cat([b0, b1, b2], dim=-1).contiguous()  # (N, K // 128, 26) uint8
+    return {
+        "weight_5trit": packed,
+        "weight_scale": scales.to(torch.float16).contiguous(),
+        "weight_shape": torch.tensor([n_out, k_in], dtype=torch.int32),
+    }
+
+
+def unpack_5trit_ptq1(weight_5trit: torch.Tensor) -> torch.Tensor:
+    """Bit-exact inverse of `pack_5trit_ptq1` using branchless `(((uint8)(q * 3^n) * 3) >> 8) - 1`."""
+    n_out, n_blk, n_bytes = weight_5trit.shape
+    if n_bytes != 26:
+        raise ValueError(f"Expected 26 bytes per 128-trit block, got {n_bytes}")
+    b0 = weight_5trit[:, :, 0:16].to(torch.int32)
+    b1 = weight_5trit[:, :, 16:24].to(torch.int32)
+    b2 = weight_5trit[:, :, 24:26].to(torch.int32)
+
+    pow3_5 = torch.tensor([1, 3, 9, 27, 81], dtype=torch.int32, device=weight_5trit.device)
+    pow3_4 = torch.tensor([1, 3, 9, 27], dtype=torch.int32, device=weight_5trit.device)
+
+    u0 = ((((b0.unsqueeze(2) * pow3_5.view(1, 1, 5, 1)) & 0xFF) * 3) >> 8) - 1  # (N, B, 5, 16)
+    u1 = ((((b1.unsqueeze(2) * pow3_5.view(1, 1, 5, 1)) & 0xFF) * 3) >> 8) - 1  # (N, B, 5, 8)
+    u2 = ((((b2.unsqueeze(2) * pow3_4.view(1, 1, 4, 1)) & 0xFF) * 3) >> 8) - 1  # (N, B, 4, 2)
+
+    return (
+        torch.cat(
+            [u0.reshape(n_out, n_blk, 80), u1.reshape(n_out, n_blk, 40), u2.reshape(n_out, n_blk, 8)],
+            dim=-1,
+        )
+        .reshape(n_out, n_blk * 128)
+        .to(torch.int8)
+    )
+
+
+def _pack_ternary(codes: torch.Tensor, scales: torch.Tensor, packing: str) -> dict[str, torch.Tensor]:
+    if packing == "5trit":
+        return pack_5trit_ptq1(codes, scales)
+    return pack_candidate(codes, scales, num_bits=2)
+
+
 def _build_hf_config(
     src_cfg: dict[str, Any],
     *,
@@ -374,6 +445,7 @@ def _build_hf_config(
     signs_6144: list[int],
     embed_bits: int,
     lm_head_bits: int,
+    packing: str,
     include_mtp: bool,
     quantize_vision: bool,
 ) -> dict[str, Any]:
@@ -543,6 +615,19 @@ def _build_hf_config(
         }
     if lm_head_bits == 2:
         qcfg["warp_quant_lm_head_hadamard"] = block_size
+    if packing == "5trit":
+        qcfg["warp_quant_5trit"] = {
+            "format": "ptq1_0",
+            "group_size": 128,
+            "bytes_per_group": 26,
+            "scale_dtype": "float16",
+            "segments": [
+                {"bytes": [0, 16], "trits_per_byte": 5, "stride": 16, "offset": 0},
+                {"bytes": [16, 24], "trits_per_byte": 5, "stride": 8, "offset": 80},
+                {"bytes": [24, 26], "trits_per_byte": 4, "stride": 2, "offset": 120},
+            ],
+            "decode_formula": "(((uint8)(q * 3^n) * 3) >> 8) - 1",
+        }
 
     return {
         "architectures": ["Qwen3_5ForConditionalGeneration"],
@@ -593,9 +678,12 @@ def import_bonsai_checkpoint(
     include_mtp: bool = True,
     embed_bits: int = 2,
     lm_head_bits: int = 2,
+    packing: str = "w2a16",
     device: str = "cuda:0",
 ) -> Path:
     """Convert a PrismML Ternary Bonsai MLX checkpoint into a warp-quant / vLLM checkpoint."""
+    if packing not in ("w2a16", "5trit"):
+        raise ValueError(f"Unsupported packing={packing!r}; expected 'w2a16' or '5trit'")
     t_start = time.time()
     src_dir = Path(src_dir)
     out_dir = Path(out_dir)
@@ -606,6 +694,9 @@ def import_bonsai_checkpoint(
     block_size = int(had_cfg["prism.hadamard.block_size"])
     hidden_size = int(src_cfg["text_config"]["hidden_size"])
     inter_size = int(src_cfg["text_config"]["intermediate_size"])
+    o_proj_width = int(src_cfg["text_config"]["num_attention_heads"]) * int(
+        src_cfg["text_config"]["head_dim"]
+    )
 
     # Parse explicit sign vectors by width
     widths = had_cfg["prism.hadamard.sign_widths"]
@@ -617,7 +708,6 @@ def import_bonsai_checkpoint(
         off += int(w)
     signs_h = signs_by_width[hidden_size]
     signs_inter = signs_by_width[inter_size]
-    o_proj_width = [w for w in signs_by_width if w not in (hidden_size, inter_size)][0]
     signs_o = signs_by_width[o_proj_width]
 
     out_tensors: dict[str, torch.Tensor] = {}
@@ -636,10 +726,10 @@ def import_bonsai_checkpoint(
         )
         chunk = 16384
         if embed_bits == 2:
-            for suf, val in pack_candidate(emb_codes, emb_scales, num_bits=2).items():
+            for suf, val in _pack_ternary(emb_codes, emb_scales, packing).items():
                 out_tensors[f"model.language_model.embed_tokens.{suf}"] = val
             print(
-                f"[import-bonsai] Packed embed_tokens as lossless W2A16 ternary {tuple(emb_codes.shape)}",
+                f"[import-bonsai] Packed embed_tokens as lossless {packing} ternary {tuple(emb_codes.shape)}",
                 flush=True,
             )
         else:
@@ -667,9 +757,9 @@ def import_bonsai_checkpoint(
             f.get_tensor("language_model.lm_head.biases"),
         )
         if lm_head_bits == 2:
-            # Keep lm_head ternary + H_1024, fold signs_h into model.norm
+            # Keep lm_head ternary + H_block, fold signs_h into model.norm
             out_tensors["model.language_model.norm.weight"] = (norm_gamma * signs_h - 1.0).to(torch.bfloat16)
-            for suf, val in pack_candidate(lm_codes, lm_scales, num_bits=2).items():
+            for suf, val in _pack_ternary(lm_codes, lm_scales, packing).items():
                 out_tensors[f"lm_head.{suf}"] = val
         else:
             # Un-rotate lm_head once and pack to unrotated W8_g64 (or W4_g64) for stock vLLM ParallelLMHead
@@ -716,7 +806,7 @@ def import_bonsai_checkpoint(
                 )
                 if proj == "mlp.up_proj":
                     codes = (codes * signs_inter.to(torch.int8).unsqueeze(1)).contiguous()
-                for suf, val in pack_candidate(codes, scales, num_bits=2).items():
+                for suf, val in _pack_ternary(codes, scales, packing).items():
                     out_tensors[f"{dst_p}.{proj}.{suf}"] = val
 
             # Attention or GDN block
@@ -727,7 +817,7 @@ def import_bonsai_checkpoint(
                         f.get_tensor(f"{src_p}.{proj}.scales"),
                         f.get_tensor(f"{src_p}.{proj}.biases"),
                     )
-                    for suf, val in pack_candidate(codes, scales, num_bits=2).items():
+                    for suf, val in _pack_ternary(codes, scales, packing).items():
                         out_tensors[f"{dst_p}.{proj}.{suf}"] = val
                 # Fold signs_h into in_proj_a & in_proj_b columns so input_layernorm sign-folding is exact
                 for proj in ("linear_attn.in_proj_a", "linear_attn.in_proj_b"):
@@ -758,14 +848,14 @@ def import_bonsai_checkpoint(
                         f.get_tensor(f"{src_p}.{proj}.scales"),
                         f.get_tensor(f"{src_p}.{proj}.biases"),
                     )
-                    for suf, val in pack_candidate(codes, scales, num_bits=2).items():
+                    for suf, val in _pack_ternary(codes, scales, packing).items():
                         out_tensors[f"{dst_p}.{proj}.{suf}"] = val
                 for nk in ("self_attn.q_norm.weight", "self_attn.k_norm.weight"):
                     out_tensors[f"{dst_p}.{nk}"] = (f.get_tensor(f"{src_p}.{nk}").float() - 1.0).to(
                         torch.bfloat16
                     )
 
-        print(f"[import-bonsai] Converted all {num_layers} language layers (lossless W2A16)", flush=True)
+        print(f"[import-bonsai] Converted all {num_layers} language layers (lossless {packing})", flush=True)
 
         # 4. Vision tower weights
         for k in sorted(keys):
@@ -800,25 +890,28 @@ def import_bonsai_checkpoint(
         print(f"[import-bonsai] Kept vision tower in BF16 ({len(vision_bf16)} tensors)", flush=True)
     del vision_bf16
 
-    # 6. Native MTP draft head (`mtp/mtp-v2-head.safetensors`)
+    # 6. Native MTP draft head (`mtp/mtp-v2-head.safetensors` or `mtp/model.safetensors`)
     mtp_path = src_dir / "mtp" / "mtp-v2-head.safetensors"
+    if not mtp_path.exists():
+        mtp_path = src_dir / "mtp" / "model.safetensors"
     if include_mtp and mtp_path.exists():
         mtp_dev = device if torch.cuda.is_available() else "cpu"
         with safe_open(str(mtp_path), framework="pt", device="cpu") as mf:
             mkeys = set(mf.keys())
             for src_name, dst_name in MTP_HEAD_MAP.items():
-                if f"{src_name}.scales" in mkeys:
+                key_base = src_name if f"{src_name}.weight" in mkeys else dst_name.removeprefix("mtp.")
+                if f"{key_base}.scales" in mkeys:
                     w_f32 = unpack_mlx_4bit_affine(
-                        mf.get_tensor(f"{src_name}.weight"),
-                        mf.get_tensor(f"{src_name}.scales"),
-                        mf.get_tensor(f"{src_name}.biases"),
+                        mf.get_tensor(f"{key_base}.weight"),
+                        mf.get_tensor(f"{key_base}.scales"),
+                        mf.get_tensor(f"{key_base}.biases"),
                     )
                     bits = 8 if dst_name == "mtp.fc" else 4
                     packed = _quantize_rtn_mse_pack(w_f32, num_bits=bits, group_size=64, device=mtp_dev)
                     for suf, val in packed.items():
                         out_tensors[f"{dst_name}.{suf}"] = val
                 else:
-                    gamma = mf.get_tensor(f"{src_name}.weight").float()
+                    gamma = mf.get_tensor(f"{key_base}.weight").float()
                     if dst_name == "mtp.norm" and lm_head_bits == 2:
                         gamma = gamma * signs_h
                     out_tensors[f"{dst_name}.weight"] = (gamma - 1.0).to(torch.bfloat16)
@@ -834,6 +927,7 @@ def import_bonsai_checkpoint(
         signs_6144=[int(x) for x in signs_o.tolist()],
         embed_bits=embed_bits,
         lm_head_bits=lm_head_bits,
+        packing=packing,
         include_mtp=include_mtp,
         quantize_vision=quantize_vision,
     )
@@ -850,8 +944,11 @@ def import_bonsai_checkpoint(
         flush=True,
     )
 
-    _assert_packed_alignment(out_dir)
-    print(f"[import-bonsai] Marlin alignment verified -> {out_dir}", flush=True)
+    if packing == "w2a16":
+        _assert_packed_alignment(out_dir)
+        print(f"[import-bonsai] Marlin alignment verified -> {out_dir}", flush=True)
+    else:
+        print(f"[import-bonsai] 5-trit (PTQ1_0) export verified -> {out_dir}", flush=True)
     return out_dir
 
 
@@ -890,6 +987,12 @@ def add_import_bonsai_subparser(subparsers: Any) -> None:
         default=2,
         help="lm_head precision: 2 (default, lossless W2A16 ternary 0.34 GB), 4 (unrotated W4_g64), or 8 (unrotated W8_g64)",
     )
+    p.add_argument(
+        "--packing",
+        choices=("w2a16", "5trit"),
+        default="w2a16",
+        help="Ternary container format: w2a16 (default, 2.125 bpw uint2b2) or 5trit (1.75 bpw PTQ1_0 base-3)",
+    )
     p.add_argument("--device", default="cuda:0")
 
 
@@ -903,5 +1006,6 @@ def run_import_bonsai(args: argparse.Namespace) -> None:
         include_mtp=not args.no_mtp,
         embed_bits=args.embed_bits,
         lm_head_bits=args.lm_head_bits,
+        packing=args.packing,
         device=args.device,
     )

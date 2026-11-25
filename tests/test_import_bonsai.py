@@ -8,6 +8,8 @@ from warp_quant.hadamard_gptq import _hadamard_rotate_last_dim
 from warp_quant.rco.options import pack_candidate
 from warp_quant.ternary.import_bonsai import (
     apply_prism_fwht_last_dim,
+    pack_5trit_ptq1,
+    unpack_5trit_ptq1,
     unpack_mlx_2bit_ternary,
     unpack_mlx_4bit_affine,
 )
@@ -174,3 +176,16 @@ def test_ternary_embedding_w2_matches_prism_fwht_inverse() -> None:
     )
     out_vllm = vllm_method.embedding(dummy_layer, ids)
     assert torch.allclose(out_vllm.float(), expected.float(), atol=2e-2, rtol=1e-2)
+
+
+def test_pack_unpack_5trit_ptq1_bit_exact() -> None:
+    torch.manual_seed(5)
+    codes = torch.randint(-1, 2, (16, 256), dtype=torch.int8)
+    scales = torch.rand((16, 2), dtype=torch.float16).clamp(min=0.05)
+    packed = pack_5trit_ptq1(codes, scales)
+    assert packed["weight_5trit"].shape == (16, 2, 26)
+    assert packed["weight_5trit"].dtype == torch.uint8
+    assert packed["weight_scale"].shape == (16, 2)
+    assert packed["weight_shape"].tolist() == [16, 256]
+    rec = unpack_5trit_ptq1(packed["weight_5trit"])
+    assert torch.equal(rec, codes)
