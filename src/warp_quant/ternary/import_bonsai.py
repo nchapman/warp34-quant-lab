@@ -105,7 +105,7 @@ def unpack_mlx_2bit_ternary(
     if (q == 3).any():
         raise ValueError("Found out-of-range 2-bit code 3 in ternary tensor")
     codes = (q - 1).to(torch.int8)
-    return codes, scales.to(torch.bfloat16)
+    return codes, scales.contiguous()
 
 
 def unpack_mlx_4bit_affine(
@@ -401,7 +401,7 @@ def pack_5trit_ptq1(codes_int8: torch.Tensor, scales: torch.Tensor) -> dict[str,
     return {
         "weight_5trit": packed,
         "weight_scale": scales.to(torch.float16).contiguous(),
-        "weight_shape": torch.tensor([n_out, k_in], dtype=torch.int32),
+        "weight_shape": torch.tensor([n_out, k_in], dtype=torch.int64),
     }
 
 
@@ -611,13 +611,17 @@ def _build_hf_config(
         qcfg["warp_quant_embed_w2"] = {
             "group_size": 128,
             "hadamard_block_size": block_size,
+            "inverse": True,
+            "sign_order": "post",
             "signs": signs_5120,
+            "tensor_suffix": "weight_5trit" if packing == "5trit" else "weight_packed",
         }
     if lm_head_bits == 2:
         qcfg["warp_quant_lm_head_hadamard"] = block_size
     if packing == "5trit":
         qcfg["warp_quant_5trit"] = {
             "format": "ptq1_0",
+            "tensor_suffix": "weight_5trit",
             "group_size": 128,
             "bytes_per_group": 26,
             "scale_dtype": "float16",

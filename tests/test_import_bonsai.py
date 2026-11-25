@@ -33,8 +33,8 @@ def test_unpack_mlx_2bit_ternary_exact() -> None:
 
     c_out, s_out = unpack_mlx_2bit_ternary(w_u32, scales, biases)
     assert torch.equal(c_out, codes)
-    assert s_out.dtype == torch.bfloat16
-    assert torch.allclose(s_out.float(), scales.float(), atol=1e-2)
+    assert s_out.dtype == torch.float16
+    assert torch.equal(s_out, scales)
 
     # Verify lossless repack into compressed-tensors W2A16 uint2b2
     packed = pack_candidate(c_out, s_out, num_bits=2)
@@ -187,5 +187,6 @@ def test_pack_unpack_5trit_ptq1_bit_exact() -> None:
     assert packed["weight_5trit"].dtype == torch.uint8
     assert packed["weight_scale"].shape == (16, 2)
     assert packed["weight_shape"].tolist() == [16, 256]
+    assert packed["weight_shape"].dtype == torch.int64
     rec = unpack_5trit_ptq1(packed["weight_5trit"])
     assert torch.equal(rec, codes)
