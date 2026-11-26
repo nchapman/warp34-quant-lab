@@ -238,4 +238,27 @@ Full teacher-forced KL/PPL receipts ([`unsloth_comparison.json`](results/dense-w
 | `unsloth/Qwen3.8-27B-GGUF` (`UD-Q4_K_XL`) | Dynamic 2.0 `Q4_K_XL` (`4.75 bpw`, text-only) | `15.80 GiB` (`15.80 GiB`) | `0.0947` (`0.0558`) | **`0.0680`** (`0.0548`) | `81.0%` / `87.1%` | `62.12%` | **`96.0%`** |
 | `unsloth/Qwen3.8-27B-GGUF` (`UD-Q4_K_M`) | Dynamic 2.0 `Q4_K_M` (`4.65 bpw`, text-only) | `15.49 GiB` (`15.49 GiB`) | `0.1112` (`0.0640`) | `0.0933` (`0.0672`) | `82.0%` / `86.4%` | `63.88%` | `94.0%` |
 
+### 10. Pure-Ternary (`W1.58`) Bonsai 2 / 2.5 Importer (`warp-quant import-bonsai`)
+`src/warp_quant/ternary/import_bonsai.py` (`warp-quant import-bonsai`) losslessly converts PrismML's Apache-2.0 `Ternary-Bonsai-2` / `2.5` MLX checkpoints into `warp34` / vLLM safetensors checkpoints — supporting both **`--packing 5trit`** (exact `PTQ1_0` base-3, `1.75 bpw`, native `FP16` scales) and **`--packing w2a16`** (`compressed-tensors` `uint2b2`, `2.125 bpw`, Marlin-aligned) — paired with our `W4A16-HGPTQ` (`g64-h64` + `linear_fc2` `h16`) vision tower and Native MTP draft head:
+
+```bash
+uv run --no-sync warp-quant import-bonsai \
+  --src-dir out/prism-bonsai25-27b-mlx \
+  --output-dir out/Ternary-Bonsai-2.5-27B-5Trit \
+  --vision-calib-dir data/vision-calib-v2 \
+  --embed-bits 2 --lm-head-bits 2 --packing 5trit
+```
+
+- **Zero-drift sign-folding & transforms**: Explicit PrismML sign vectors are pre-folded into `input_layernorm`, `post_attention_layernorm`, `model.norm`, `mtp.norm`, `in_proj_{a,b}`, and `mlp.up_proj`; `o_proj`/`out_proj` input signs are stored in `quantization_config.warp_quant_input_signs["v_o_proj"]`, and rotated 2-bit/5-trit `embed_tokens` inverse-FWHT metadata is stored in `quantization_config.warp_quant_embed_w2`.
+- **5-trit (`PTQ1_0`) codec**: `weight_5trit` (`uint8`, `(N, K // 128, 26)`) + native `FP16` `weight_scale` + `int64` `weight_shape` (`16×5 + 8×5 + 2×4 = 128` trits/group, branchless `(((uint8_t)(q * pow3[n]) * 3u) >> 8) - 1`, verified bit-exact across all `243`/`81` states).
+- **Measured 27B parity vs. original PrismML MLX reference**: Text `Mean KL = 0.003190`, `PPL 33.54 → 33.58` (`98.68%` top-1 over `3,636` tokens on `probe-guard`), Vision `mean_cosine = 0.997003` (`32` held-out `vision-probe-v2` images), Native MTP `83.8%` top-1 (`96.0%` top-5) on code and `63.8%` top-1 (`87.2%` top-5) on prose (`9B` MTP: `87.9%` / `100.0%` on code).
+
+| Public `warp34` 5-Trit Release | Weights Size | Hadamard | Extras |
+|---|---:|---|---|
+| [`nchapman/Ternary-Bonsai-2-2B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-2B-warp34) | **`0.71 GB`** (`0.66 GiB`) | `H_512` | `W4A16-HGPTQ` vision |
+| [`nchapman/Ternary-Bonsai-2-4B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-4B-warp34) | **`1.32 GB`** (`1.23 GiB`) | `H_512` | `W4A16-HGPTQ` vision + Native MTP |
+| [`nchapman/Ternary-Bonsai-2-9B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-9B-warp34) | **`2.36 GB`** (`2.20 GiB`) | `H_4096` | `W4A16-HGPTQ` vision + Native MTP |
+| [`nchapman/Ternary-Bonsai-2.5-27B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2.5-27B-warp34) | **`6.43 GB`** (`5.99 GiB`) | `H_1024` | `W4A16-HGPTQ` vision + Native MTP |
+
+
 
