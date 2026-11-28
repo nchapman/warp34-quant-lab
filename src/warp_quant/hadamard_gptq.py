@@ -27,7 +27,13 @@ from transformers import AutoProcessor
 
 from warp_quant.cachepath import resolve_snapshot
 from warp_quant.lablog import log_event, run_done, run_fail
-from warp_quant.models import gguf_model_class, model_class, quant_recipe, resolve
+from warp_quant.models import (
+    gguf_model_class,
+    model_class,
+    needs_trust_remote_code,
+    quant_recipe,
+    resolve,
+)
 from warp_quant.stamp import (
     build_generation_config,
     check_template_renders,
@@ -37,6 +43,25 @@ from warp_quant.stamp import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _from_pretrained_kwargs(hub_id: str | Path) -> dict[str, object]:
+    return {"trust_remote_code": True} if needs_trust_remote_code(str(hub_id)) else {}
+
+
+def _copy_remote_code_files(src_dir: str | Path, dst_dir: Path) -> list[str]:
+    """Copy custom modeling *.py files from a local snapshot directory into dst_dir."""
+    import shutil
+
+    src = Path(src_dir)
+    if not src.is_dir():
+        return []
+    copied: list[str] = []
+    for py_file in sorted(src.glob("*.py")):
+        shutil.copy2(py_file, dst_dir / py_file.name)
+        copied.append(py_file.name)
+    return copied
+
 
 # Unanchored prefix + anchored suffix regexes so targets match identically in:
 #   1. HuggingFace / llmcompressor (`model.language_model.layers.0...`, `model.visual...`)
@@ -1205,15 +1230,16 @@ def run_quantize(args: argparse.Namespace) -> None:
     )
 
     output_dir.mkdir(parents=True, exist_ok=False)
+    fp_kwargs = _from_pretrained_kwargs(hub_id)
     model_cls = model_class(hub_id)
     if model_cls.__name__ == "Qwen3_5MoeForConditionalGeneration":
         from llmcompressor.modeling.moe.linearize import load_quantizable_moe
 
         with load_quantizable_moe(model_cls):
-            model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0})
+            model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0}, **fp_kwargs)
     else:
-        model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0})
-    processor = AutoProcessor.from_pretrained(hub_id)
+        model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0}, **fp_kwargs)
+    processor = AutoProcessor.from_pretrained(hub_id, **fp_kwargs)
 
     scheme = QuantizationScheme(
         targets=[TEXT_TARGET_RE],
@@ -1396,17 +1422,27 @@ def run_quantize(args: argparse.Namespace) -> None:
         return _orig_finalize(self, *a, **k)
 
     GPTQModifier.on_finalize = _capture_finalize
+    lang_mod = getattr(getattr(model, "model", model), "language_model", None)
+    is_looped = hasattr(lang_mod, "_loop_plan")
+    oneshot_kwargs: dict[str, object] = {
+        "model": model,
+        "dataset": ds,
+        "recipe": recipe,
+        "max_seq_length": max_seq_length,
+        "num_calibration_samples": num_samples,
+        "sequential_offload_device": args.sequential_offload_device,
+        "shuffle_calibration_samples": True,
+    }
+    if is_looped:
+        # Looped / mHC models (e.g. SenseNova-Loop-9B) execute shared physical layers
+        # multiple times via _loop_plan; run BasicPipeline so Hessians accumulate across
+        # all loop visits without single-pass sequential tracing.
+        oneshot_kwargs["pipeline"] = "basic"
+        oneshot_kwargs["trust_remote_code_model"] = True
+        log_event("ROT_QUANT_LOOP_PIPELINE", loop_len=len(lang_mod._loop_plan), pipeline="basic")
     t0 = time.time()
     try:
-        oneshot(
-            model=model,
-            dataset=ds,
-            recipe=recipe,
-            max_seq_length=max_seq_length,
-            num_calibration_samples=num_samples,
-            sequential_offload_device=args.sequential_offload_device,
-            shuffle_calibration_samples=True,
-        )
+        oneshot(**oneshot_kwargs)
     finally:
         GPTQModifier.on_finalize = _orig_finalize
     quant_Wall_s = round(time.time() - t0, 2)
@@ -1416,6 +1452,7 @@ def run_quantize(args: argparse.Namespace) -> None:
         raise RuntimeError(f"GPTQ fell back to RTN on {len(rtn)} modules: {rtn[:5]}")
 
     model.save_pretrained(str(output_dir), save_compressed=True)
+    _copy_remote_code_files(hub_id, output_dir)
     processor.save_pretrained(str(output_dir))
     ensure_processor_configs(
         str(output_dir),
@@ -1433,7 +1470,7 @@ def run_quantize(args: argparse.Namespace) -> None:
         precomputed_packed=precomputed_packed,
         quantize_mtp_fc_w8=want_head_w8,
         quantize_lm_head_w8=want_lm_head_w8,
-        mtp_donor=info.get("mtp_donor"),
+        mtp_donor=info.get("mtp_donor") or (hub_id if is_looped else None),
         mtp_donor_revision=info.get("mtp_donor_revision"),
     )
     _update_config_for_components(
@@ -1771,7 +1808,12 @@ def load_quant_model_with_transforms(
     if cls.__name__ == "Qwen3_5MoeForConditionalGeneration":
         model = _load_moe_quant_model_direct(path, device)
     else:
-        model = cls.from_pretrained(str(path), dtype=torch.bfloat16, device_map={"": device})
+        model = cls.from_pretrained(
+            str(path),
+            dtype=torch.bfloat16,
+            device_map={"": device},
+            **_from_pretrained_kwargs(path),
+        )
         model.eval()
         if hasattr(model, "hf_quantizer") and hasattr(model.hf_quantizer, "compressor"):
             model.hf_quantizer.compressor.decompress_model(model)
@@ -2550,9 +2592,10 @@ def run_probe(args: argparse.Namespace) -> None:
             run_probe_qwen4_exp(sub_args)
         return
 
-    processor = AutoProcessor.from_pretrained(str(base_dir))
+    base_fp_kwargs = _from_pretrained_kwargs(base_dir)
+    processor = AutoProcessor.from_pretrained(str(base_dir), **base_fp_kwargs)
     base_model = model_class(str(base_dir)).from_pretrained(
-        str(base_dir), dtype=torch.bfloat16, device_map={"": 0}
+        str(base_dir), dtype=torch.bfloat16, device_map={"": 0}, **base_fp_kwargs
     )
     base_model.eval()
     torch.cuda.empty_cache()
