@@ -474,6 +474,7 @@ def quantize_dflash2(
     # Stamp compressed-tensors quantization_config into config.json
     w4_scheme = QuantizationScheme(
         targets=[DFLASH2_W4_TARGET_RE],
+        format="pack-quantized",
         weights=QuantizationArgs(
             num_bits=4,
             type="int",
@@ -487,6 +488,7 @@ def quantize_dflash2(
     if quantize_fc_w8:
         w8_scheme = QuantizationScheme(
             targets=[DFLASH2_FC_TARGET_RE],
+            format="pack-quantized",
             weights=QuantizationArgs(
                 num_bits=8,
                 type="int",
