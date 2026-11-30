@@ -1,0 +1,9 @@
+{
+  "samples": 64,
+  "positions": 960,
+  "hidden_mean_cosine": 0.987912,
+  "hidden_min_cosine": 0.974957,
+  "logit_mean_kl": 0.023987,
+  "top1_agreement": 0.851042,
+  "top16_recall": 0.919987
+}

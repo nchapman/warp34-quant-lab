@@ -92,3 +92,29 @@ def test_dflash2_dequantize_hadamard_roundtrip():
     )
     cos = torch.nn.functional.cosine_similarity(w.flatten(), w_rec.float().flatten(), dim=0).item()
     assert cos > 0.99
+
+
+def test_dflash_v1_no_conv_forward():
+    cfg = {
+        "hidden_size": 64,
+        "intermediate_size": 128,
+        "num_hidden_layers": 2,
+        "num_attention_heads": 4,
+        "num_key_value_heads": 2,
+        "head_dim": 16,
+        "rms_norm_eps": 1e-6,
+        "rope_theta": 10_000_000.0,
+        "dflash_config": {
+            "block_size": 16,
+            "mask_token_id": 248077,
+            "target_layer_ids": [1, 5, 9],
+        },
+    }
+    model = DFlash2DraftModel(cfg).to(torch.bfloat16)
+    assert not model.layers[0].has_conv
+    assert not hasattr(model.layers[0], "attention_conv")
+    th = torch.randn(1, 20, 3 * 64, dtype=torch.bfloat16)
+    noise = torch.randn(1, 16, 64, dtype=torch.bfloat16)
+    y = model(th, noise)
+    assert y.shape == (1, 16, 64)
+    assert torch.isfinite(y).all()

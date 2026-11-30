@@ -183,12 +183,14 @@ class DFlash2DecoderLayer(nn.Module):
         self.post_attention_layernorm = nn.Parameter(torch.ones(h))
         self.self_attn = DFlash2Attention(cfg)
         self.mlp = DFlash2MLP(h, inter)
-        self.attention_conv = DFlashGroupedConv(
-            h, int(dcfg["block_size"]), int(dcfg["conv_kernel_size"]), int(dcfg["conv_group_size"])
-        )
-        self.mlp_conv = DFlashGroupedConv(
-            h, int(dcfg["block_size"]), int(dcfg["conv_kernel_size"]), int(dcfg["conv_group_size"])
-        )
+        self.has_conv = "conv_kernel_size" in dcfg
+        if self.has_conv:
+            self.attention_conv = DFlashGroupedConv(
+                h, int(dcfg["block_size"]), int(dcfg["conv_kernel_size"]), int(dcfg["conv_group_size"])
+            )
+            self.mlp_conv = DFlashGroupedConv(
+                h, int(dcfg["block_size"]), int(dcfg["conv_kernel_size"]), int(dcfg["conv_group_size"])
+            )
 
     def forward(
         self,
@@ -199,28 +201,34 @@ class DFlash2DecoderLayer(nn.Module):
     ) -> torch.Tensor:
         residual = hidden_states
         h = _rmsnorm(hidden_states, self.input_layernorm, self.rms_eps)
-        h, attn_delta = self.attention_conv.prepare(h)
+        if self.has_conv:
+            h, attn_delta = self.attention_conv.prepare(h)
         h = self.self_attn(h, target_hidden, cos, sin)
-        h = self.attention_conv.finish(h, attn_delta)
+        if self.has_conv:
+            h = self.attention_conv.finish(h, attn_delta)
         hidden_states = residual + h
 
         residual = hidden_states
         h = _rmsnorm(hidden_states, self.post_attention_layernorm, self.rms_eps)
-        h, mlp_delta = self.mlp_conv.prepare(h)
+        if self.has_conv:
+            h, mlp_delta = self.mlp_conv.prepare(h)
         h = self.mlp(h)
-        h = self.mlp_conv.finish(h, mlp_delta)
+        if self.has_conv:
+            h = self.mlp_conv.finish(h, mlp_delta)
         return residual + h
 
 
 class DFlash2DraftModel(nn.Module):
-    """Standalone PyTorch implementation of DFlash2DraftModel for GPTQ calibration and probing."""
+    """Standalone PyTorch implementation of DFlash / DFlash2 draft models for GPTQ calibration and probing."""
 
     def __init__(self, cfg: dict[str, Any]) -> None:
         super().__init__()
         self.cfg = cfg
         h = int(cfg["hidden_size"])
         self.rms_eps = float(cfg.get("rms_norm_eps", 1e-6))
-        self.rope_theta = float(cfg.get("rope_parameters", {}).get("rope_theta", 10_000_000.0))
+        self.rope_theta = float(
+            cfg.get("rope_parameters", {}).get("rope_theta", cfg.get("rope_theta", 10_000_000.0))
+        )
         self.head_dim = int(cfg["head_dim"])
         self.block_size = int(cfg["dflash_config"]["block_size"])
         self.mask_token_id = int(cfg["dflash_config"]["mask_token_id"])
@@ -395,7 +403,9 @@ def quantize_dflash2(
                     continue
                 ctx_ids = ids[:, :-block_size]
                 anchor_id = ctx_ids[:, -1:]
-                out = target(input_ids=ctx_ids, use_cache=False, output_hidden_states=True)
+                out = target.model.language_model(
+                    input_ids=ctx_ids, use_cache=False, output_hidden_states=True
+                )
                 th = extract_target_features(out.hidden_states, draft.target_feature_sources)
                 noise_ids = torch.full((1, block_size), mask_id, device=device, dtype=torch.long)
                 noise_ids[:, 0] = anchor_id[:, 0]
@@ -635,7 +645,7 @@ def probe_dflash2(
         if ids.shape[1] < bf16_draft.block_size + 4:
             continue
         ctx_ids = ids[:, : -bf16_draft.block_size]
-        out = target(input_ids=ctx_ids, use_cache=False, output_hidden_states=True)
+        out = target.model.language_model(input_ids=ctx_ids, use_cache=False, output_hidden_states=True)
         th = extract_target_features(out.hidden_states, bf16_draft.target_feature_sources)
         noise_ids = torch.full(
             (1, bf16_draft.block_size), bf16_draft.mask_token_id, device=device, dtype=torch.long
