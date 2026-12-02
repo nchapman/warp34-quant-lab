@@ -274,4 +274,4 @@ mise run verify-data  # verify data/SHA256SUMS (frozen datasets must never be mo
 
 ## License
 
-This repository does not currently include a repository-level `LICENSE` file. Each published quantized checkpoint inherits the license of its upstream base model (e.g., Apache-2.0, MIT, Qwen Community 1.0, Swift Open License 1.0, or Fastino Community License), listed in each checkpoint's Hugging Face model card and companion `TECHNICAL.md`.
+The code in this repository is licensed under [Apache-2.0](LICENSE). Each published quantized checkpoint inherits the license of its upstream base model (e.g., Apache-2.0, MIT, Qwen Community 1.0, Swift Open License 1.0, or Fastino Community License), listed in each checkpoint's Hugging Face model card and companion `TECHNICAL.md`.
