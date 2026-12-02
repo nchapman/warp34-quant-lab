@@ -1,6 +1,6 @@
 # warp34-quant-lab
 
-Full-model 4-bit (`W4A16-HGPTQ`) and sub-3-bit (`W2.6` `HGPTQ-RCO`) quantization, calibration, and teacher-forced fidelity probing for the Qwen 3.5 / 3.6 / 3.8 model family.
+Full-model 4-bit (`W4A16-HGPTQ`) and sub-3-bit (`W2.6` `HGPTQ-RCO`) quantization, calibration, and teacher-forced fidelity probing for the Qwen 3.5 / 3.6 / 3.8 model family and related architectures (`SenseNova-Loop`, `Ornith-1.5`, PrismML `Ternary Bonsai`).
 
 Most quant releases optimize one narrow piece of a model — usually just the text weights — and leave everything else uncalibrated, stripped out, or packed in formats that trade away GPU speed. `warp34-quant-lab` calibrates and quantizes **text, Vision, Native Multi-Token Prediction (MTP), routed and shared MoE experts, and `Qwen3.8-Flash-Next`'s Layer-1 N-gram table** together in strictly GPU-fast `2/4/8`-bit `compressed-tensors` format for [`warp34`](https://github.com/nchapman/warp34) and `vLLM`.
 
@@ -13,7 +13,7 @@ Most quant releases optimize one narrow piece of a model — usually just the te
   - **`27B` (`12.20 GiB`, `82.87%`) & `35B-A3B` MoE (`13.01 GiB`, `86.10%`) on `16 GB`** with `128K` context and LoRA headroom *(honest trade-off: on dense `27B`, 3-bit trellis `EXL3 3.0bpw` still edges ahead at `85.65%` because it isn't constrained to strict `2/4`-bit Marlin kernels)*.
 - **Custom engineering when an architecture breaks standard quantizers:** On `180B` `Qwen3.8-Flash-Next` (`335.3 GiB` BF16), we compress its `51.2B`-parameter Layer-1 N-gram table from `95.37 GiB → 26.82 GiB` using calibration-free analytical `W_kv`-HGPTQ + 4-bit `Custom-LUT4` (`~30%` lower error than `NVFP4`) packed into `4 KiB` OS pages (`0%` split reads) alongside pre-profiled hot-expert rankings (`static_hot_cache_rankings.json`), reaching **`95–132 tok/s` on `2× RTX 3090`** with `128K` context.
 - **Receipts on every checkpoint, not vibes:** Every published model is verified with full-vocabulary BF16 KL divergence across frozen in-distribution (`probe-v4`, `378` prompts), held-out multilingual (`probe-guard`, `76` prompts), Native MTP, and disjoint Vision splits (`vision-probe-v2` / `vision-guard-v2`), plus open-source `EvalScope` benchmarks.
-- **Multi-domain coverage:** Supports dense VLMs (`0.8B`–`27B`), MoE models (`35B-A3B`, `Qwen3.8-Flash-Next`), `Qwen-Image-2.1` diffusion pipelines, `d3` / `GLiDE` decision classifiers, and Heretic abliteration LoRA extraction.
+- **Multi-domain coverage:** Supports dense VLMs (`0.8B`–`27B`), MoE models (`35B-A3B`, `Qwen3.8-Flash-Next`), looped transformers (`SenseNova-Loop-9B`, `56` virtual layers + FP32 `mHC`), pure-ternary `W1.58` Bonsai imports, `Qwen-Image-2.1` diffusion pipelines, `d3` / `GLiDE` decision classifiers, and Heretic abliteration LoRA extraction.
 
 ## Prerequisites & Quick Start
 
@@ -66,7 +66,7 @@ mise run build-image-data    # data/image-gen-{calib,probe,guard}-v1 (96 / 64 / 
 
 ### 2. Quantize a Model (`W4A16-HGPTQ`)
 
-`warp-quant quantize` automatically dispatches dense models (`0.8b`–`27b`), streaming MoE models (`35b`, `35b-ornith`, `35b-apex`, `flash-next`), diffusion pipelines (`qwen-image-2.1`, `qwen-image-2.1-turbo`), and decision classifiers (`d3*`, `glide-*`):
+`warp-quant quantize` automatically dispatches dense models (`0.8b`–`27b`), streaming MoE models (`35b`, `35b-ornith`, `35b-apex`, `flash-next`), looped models (`sensenova-loop-9b`, dual-visit Hessian calibration across `56` virtual layers), diffusion pipelines (`qwen-image-2.1`, `qwen-image-2.1-turbo`), and decision classifiers (`d3*`, `glide-*`):
 
 ```bash
 # Dense model (e.g. Qwen3.5-9B)
@@ -141,6 +141,17 @@ mise run eval -- \
 mise run heretic-lora -- \
   --model 9b \
   --output-dir ./out/qwen35-9b-heretic-lora
+```
+
+### 6. Quantize `DFlash` / `DFlash2` Speculative Drafters
+
+`warp-quant quantize-dflash2` calibrates a block-diffusion drafter on **real target-model hidden states** (`W4_g64 + H_64` transformer projections, unrotated `W8_g64` `fc`), supporting both `DFlash2` (grouped dynamic conv) and `DFlash` v1 (no-conv) architectures:
+
+```bash
+uv run --no-sync warp-quant quantize-dflash2 \
+  --draft-model sensenova/SenseNova-Loop-9B-DFlash2 \
+  --target-model ./out/SenseNova-Loop-9B-W4A16-HGPTQ \
+  --output-dir ./out/SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ
 ```
 
 ## Published Models
@@ -236,17 +247,20 @@ Detailed methodology, ablations, bootstrap confidence intervals, and measured GP
 
 | Path | Role |
 |---|---|
-| `src/warp_quant/cli.py` | Unified `warp-quant` CLI (`list-models`, `build-vision-data`, `build-image-data`, `quantize`, `probe`, `rco`, `heretic-lora`, `eval`) |
+| `src/warp_quant/cli.py` | Unified `warp-quant` CLI (`list-models`, `build-vision-data`, `build-image-data`, `quantize`, `probe`, `rco`, `heretic-lora`, `eval`, `import-bonsai`, `quantize-dflash2`) |
 | `src/warp_quant/models.py` | Model registry (`MODELS`), pinned Hub revisions, and default quantization recipes |
 | `src/warp_quant/hadamard_gptq.py` | Dense `W4A16-HGPTQ` quantization, target regexes (`TEXT_TARGET_RE`, `MTP_TARGET_RE`, `VISION_*_RE`), Marlin alignment checks, and teacher-forced probing |
 | `src/warp_quant/streaming_moe.py` | Streaming layer-by-layer MoE quantization, 4-bit `Custom-LUT4` PLE, hot-expert routing profiler, and MoE RCO/QAT |
 | `src/warp_quant/rco/` | Dense candidate bank builder, Gauss–Seidel `H-CD`, Riemannian `HGPTQ-RCO` search, E2E Scale/Norm KL QAT, and checkpoint assembly |
+| `src/warp_quant/dflash2.py` | `DFlash` / `DFlash2` drafter quantization on live target hidden states + fidelity probing |
+| `src/warp_quant/norm_qat.py` | Standalone FP32-master Norm/GDN/`mHC` KL-QAT polish for `W4A16-HGPTQ` checkpoints |
+| `src/warp_quant/ternary/` | CAT-Q ternarization and lossless PrismML `Ternary Bonsai` MLX → `warp34`/vLLM import (`5trit` / `w2a16` packing) |
 | `src/warp_quant/vllm_plugin.py` | `vllm.general_plugins` runtime plugin (`vllm_warp_quant.py` bundled in checkpoints) for Hadamard transforms, `code_offset=0.5` W2 Marlin/Humming repack, and `Qwen4Exp` PLE |
 | `data/` | Frozen SHA-256-verified text calibration/probe splits (`calib-cascade-v1.jsonl`, `probe-v4.jsonl`, `probe-guard.jsonl`, `SHA256SUMS`) |
 
 ## Scope & Limitations
 
-- **Supported model families only:** Designed for Qwen 3.5 / 3.6 / 3.8 dense VLMs, MoE models (`35B-A3B`, `Qwen3.8-Flash-Next`), `Qwen-Image-2.1`, `DFlash2` drafters, and `d3` / `GLiDE` decision classifiers. It is not a general-purpose quantizer for arbitrary Hugging Face architectures.
+- **Supported model families only:** Designed for Qwen 3.5 / 3.6 / 3.8 dense VLMs, MoE models (`35B-A3B`, `Qwen3.8-Flash-Next`), `SenseNova-Loop`, PrismML `Ternary Bonsai`, `Qwen-Image-2.1`, `DFlash` / `DFlash2` drafters, and `d3` / `GLiDE` decision classifiers. It is not a general-purpose quantizer for arbitrary Hugging Face architectures.
 - **GPU & kernel requirements:** Quantizing and probing require Linux + NVIDIA CUDA GPUs. Always run `mise run setup-kernels` before calibrating or probing; without `causal-conv1d` and `flash-linear-attention`, GatedDeltaNet layers fall back to a ~15× slower Python loop.
 - **Serving runtime:** Output checkpoints use strict `2/4/8`-bit `compressed-tensors` with online Hadamard transforms and are intended for [`warp34`](https://github.com/nchapman/warp34) or `vLLM` (`--trust-remote-code` with the bundled `vllm_warp_quant.py` plugin).
 
