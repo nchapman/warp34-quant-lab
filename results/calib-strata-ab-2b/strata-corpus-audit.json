@@ -1,0 +1,69 @@
+{
+  "rows": 1200,
+  "rendered_len_qwen35": {
+    "min": 43,
+    "p50": 1296,
+    "p90": 5024,
+    "max": 30107
+  },
+  "think_tokens_low": {
+    "min": 20,
+    "p50": 292,
+    "p90": 1018,
+    "max": 6943
+  },
+  "think_tokens_full": {
+    "min": 8,
+    "p50": 830,
+    "p90": 9305,
+    "max": 15899
+  },
+  "rows_reaching_final_at_2048_pct": 88.6,
+  "rows_reaching_final_at_4096_pct": 92.6,
+  "tool_rows_with_native_xml_tokens": 48,
+  "qwen38_clean_roundtrip_rows": "1200/1200",
+  "mode_row_counts": {
+    "low": 432,
+    "off": 492,
+    "full": 276
+  },
+  "mode_token_share_at_4096_pct": {
+    "low": 34.4,
+    "off": 33.7,
+    "full": 32.0
+  },
+  "domain_row_counts": {
+    "chat": 216,
+    "swe": 216,
+    "math": 216,
+    "agent_terminal": 48,
+    "multilingual": 144,
+    "science": 120,
+    "instruction_following": 120,
+    "agent_tool": 48,
+    "prose": 72
+  },
+  "domain_token_share_at_2048_pct": {
+    "agent_terminal": 6.1,
+    "agent_tool": 5.8,
+    "chat": 17.0,
+    "instruction_following": 5.0,
+    "math": 14.7,
+    "multilingual": 12.4,
+    "prose": 9.5,
+    "science": 8.4,
+    "swe": 21.0
+  },
+  "domain_token_share_at_4096_pct": {
+    "agent_terminal": 6.7,
+    "agent_tool": 6.3,
+    "chat": 14.6,
+    "instruction_following": 4.1,
+    "math": 15.8,
+    "multilingual": 11.9,
+    "prose": 9.6,
+    "science": 8.2,
+    "swe": 22.7
+  },
+  "total_openrouter_cost_usd": 3.2398
+}

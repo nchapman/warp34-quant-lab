@@ -1,0 +1,969 @@
+{
+  "data/calib-cascade-v1.jsonl": {
+    "path": "data/calib-cascade-v1.jsonl",
+    "rows_audited": 769,
+    "calib_rows": 512,
+    "lengths": {
+      "2048": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "partial_final": 92,
+            "complete": 312,
+            "mid_think": 202,
+            "pre_think": 163
+          },
+          "mid_think_pct": 26.27,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 40.57,
+          "reaches_final_pct": 52.54,
+          "empty_think_pct": 7.54,
+          "kept_tokens": 1224286,
+          "padding_waste_pct": 22.26,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 458,
+              "mid_think": 41,
+              "pct": 9.0
+            },
+            "conversational_agent": {
+              "n": 26,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 37,
+              "mid_think": 2,
+              "pct": 5.4
+            },
+            "math": {
+              "n": 145,
+              "mid_think": 120,
+              "pct": 82.8
+            },
+            "science": {
+              "n": 82,
+              "mid_think": 38,
+              "pct": 46.3
+            },
+            "swe": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 15,
+              "mid_think": 1,
+              "pct": 6.7
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "partial_final": 60,
+            "complete": 199,
+            "mid_think": 144,
+            "pre_think": 109
+          },
+          "mid_think_pct": 28.12,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 38.87,
+          "reaches_final_pct": 50.59,
+          "empty_think_pct": 6.64,
+          "kept_tokens": 826347,
+          "padding_waste_pct": 21.19,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 290,
+              "mid_think": 28,
+              "pct": 9.7
+            },
+            "conversational_agent": {
+              "n": 17,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 27,
+              "mid_think": 2,
+              "pct": 7.4
+            },
+            "math": {
+              "n": 104,
+              "mid_think": 84,
+              "pct": 80.8
+            },
+            "science": {
+              "n": 60,
+              "mid_think": 29,
+              "pct": 48.3
+            },
+            "swe": {
+              "n": 3,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 11,
+              "mid_think": 1,
+              "pct": 9.1
+            }
+          }
+        }
+      },
+      "4096": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "partial_final": 73,
+            "complete": 447,
+            "pre_think": 102,
+            "mid_think": 147
+          },
+          "mid_think_pct": 19.12,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 58.13,
+          "reaches_final_pct": 67.62,
+          "empty_think_pct": 7.54,
+          "kept_tokens": 2020900,
+          "padding_waste_pct": 35.84,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 458,
+              "mid_think": 19,
+              "pct": 4.1
+            },
+            "conversational_agent": {
+              "n": 26,
+              "mid_think": 1,
+              "pct": 3.8
+            },
+            "instruction_following": {
+              "n": 37,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "math": {
+              "n": 145,
+              "mid_think": 105,
+              "pct": 72.4
+            },
+            "science": {
+              "n": 82,
+              "mid_think": 21,
+              "pct": 25.6
+            },
+            "swe": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 15,
+              "mid_think": 1,
+              "pct": 6.7
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "partial_final": 47,
+            "complete": 293,
+            "pre_think": 69,
+            "mid_think": 103
+          },
+          "mid_think_pct": 20.12,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 57.23,
+          "reaches_final_pct": 66.41,
+          "empty_think_pct": 6.64,
+          "kept_tokens": 1369702,
+          "padding_waste_pct": 34.69,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 290,
+              "mid_think": 12,
+              "pct": 4.1
+            },
+            "conversational_agent": {
+              "n": 17,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 27,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "math": {
+              "n": 104,
+              "mid_think": 73,
+              "pct": 70.2
+            },
+            "science": {
+              "n": 60,
+              "mid_think": 17,
+              "pct": 28.3
+            },
+            "swe": {
+              "n": 3,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 11,
+              "mid_think": 1,
+              "pct": 9.1
+            }
+          }
+        }
+      }
+    },
+    "domain_counts_calib_rows": {
+      "chat": 290,
+      "science": 60,
+      "instruction_following": 27,
+      "conversational_agent": 17,
+      "math": 104,
+      "terminal_agent": 11,
+      "swe": 3
+    },
+    "mode_counts_calib_rows": {
+      "inline": 512
+    },
+    "budget_split_at_min_len": {
+      "length": 2048,
+      "prompt_tokens": 329677,
+      "think_tokens": 375279,
+      "final_tokens": 121391,
+      "prompt_pct": 39.9,
+      "think_pct": 45.4,
+      "final_pct": 14.7
+    }
+  },
+  "out/calib/calib-qwen-strata-v1.jsonl": {
+    "path": "out/calib/calib-qwen-strata-v1.jsonl",
+    "rows_audited": 769,
+    "calib_rows": 512,
+    "lengths": {
+      "2048": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "complete": 536,
+            "partial_final": 130,
+            "pre_think": 39,
+            "mid_think": 64
+          },
+          "mid_think_pct": 8.32,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 69.7,
+          "reaches_final_pct": 86.61,
+          "empty_think_pct": 40.96,
+          "kept_tokens": 954567,
+          "padding_waste_pct": 39.39,
+          "mid_think_by_domain": {
+            "agent_terminal": {
+              "n": 31,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "agent_tool": {
+              "n": 30,
+              "mid_think": 2,
+              "pct": 6.7
+            },
+            "chat": {
+              "n": 136,
+              "mid_think": 5,
+              "pct": 3.7
+            },
+            "instruction_following": {
+              "n": 78,
+              "mid_think": 2,
+              "pct": 2.6
+            },
+            "math": {
+              "n": 138,
+              "mid_think": 21,
+              "pct": 15.2
+            },
+            "multilingual_ar": {
+              "n": 9,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_de": {
+              "n": 12,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_es": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_fr": {
+              "n": 11,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_hi": {
+              "n": 11,
+              "mid_think": 2,
+              "pct": 18.2
+            },
+            "multilingual_it": {
+              "n": 10,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ja": {
+              "n": 9,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ru": {
+              "n": 12,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_zh": {
+              "n": 10,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "prose": {
+              "n": 46,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "science": {
+              "n": 78,
+              "mid_think": 6,
+              "pct": 7.7
+            },
+            "swe": {
+              "n": 140,
+              "mid_think": 26,
+              "pct": 18.6
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "complete": 370,
+            "partial_final": 80,
+            "pre_think": 24,
+            "mid_think": 38
+          },
+          "mid_think_pct": 7.42,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 72.27,
+          "reaches_final_pct": 87.89,
+          "empty_think_pct": 41.02,
+          "kept_tokens": 610860,
+          "padding_waste_pct": 41.74,
+          "mid_think_by_domain": {
+            "agent_terminal": {
+              "n": 20,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "agent_tool": {
+              "n": 21,
+              "mid_think": 2,
+              "pct": 9.5
+            },
+            "chat": {
+              "n": 92,
+              "mid_think": 4,
+              "pct": 4.3
+            },
+            "instruction_following": {
+              "n": 52,
+              "mid_think": 1,
+              "pct": 1.9
+            },
+            "math": {
+              "n": 91,
+              "mid_think": 10,
+              "pct": 11.0
+            },
+            "multilingual_ar": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_de": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_es": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_fr": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_hi": {
+              "n": 5,
+              "mid_think": 2,
+              "pct": 40.0
+            },
+            "multilingual_it": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ja": {
+              "n": 5,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ru": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_zh": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "prose": {
+              "n": 31,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "science": {
+              "n": 53,
+              "mid_think": 5,
+              "pct": 9.4
+            },
+            "swe": {
+              "n": 91,
+              "mid_think": 14,
+              "pct": 15.4
+            }
+          }
+        }
+      },
+      "4096": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "complete": 681,
+            "partial_final": 39,
+            "pre_think": 5,
+            "mid_think": 44
+          },
+          "mid_think_pct": 5.72,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 88.56,
+          "reaches_final_pct": 93.63,
+          "empty_think_pct": 40.96,
+          "kept_tokens": 1237949,
+          "padding_waste_pct": 60.7,
+          "mid_think_by_domain": {
+            "agent_terminal": {
+              "n": 31,
+              "mid_think": 1,
+              "pct": 3.2
+            },
+            "agent_tool": {
+              "n": 30,
+              "mid_think": 1,
+              "pct": 3.3
+            },
+            "chat": {
+              "n": 136,
+              "mid_think": 1,
+              "pct": 0.7
+            },
+            "instruction_following": {
+              "n": 78,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "math": {
+              "n": 138,
+              "mid_think": 17,
+              "pct": 12.3
+            },
+            "multilingual_ar": {
+              "n": 9,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_de": {
+              "n": 12,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_es": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_fr": {
+              "n": 11,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_hi": {
+              "n": 11,
+              "mid_think": 2,
+              "pct": 18.2
+            },
+            "multilingual_it": {
+              "n": 10,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ja": {
+              "n": 9,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ru": {
+              "n": 12,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_zh": {
+              "n": 10,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "prose": {
+              "n": 46,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "science": {
+              "n": 78,
+              "mid_think": 4,
+              "pct": 5.1
+            },
+            "swe": {
+              "n": 140,
+              "mid_think": 18,
+              "pct": 12.9
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "complete": 463,
+            "partial_final": 20,
+            "pre_think": 3,
+            "mid_think": 26
+          },
+          "mid_think_pct": 5.08,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 90.43,
+          "reaches_final_pct": 94.34,
+          "empty_think_pct": 41.02,
+          "kept_tokens": 778712,
+          "padding_waste_pct": 62.87,
+          "mid_think_by_domain": {
+            "agent_terminal": {
+              "n": 20,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "agent_tool": {
+              "n": 21,
+              "mid_think": 1,
+              "pct": 4.8
+            },
+            "chat": {
+              "n": 92,
+              "mid_think": 1,
+              "pct": 1.1
+            },
+            "instruction_following": {
+              "n": 52,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "math": {
+              "n": 91,
+              "mid_think": 8,
+              "pct": 8.8
+            },
+            "multilingual_ar": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_de": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_es": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_fr": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_hi": {
+              "n": 5,
+              "mid_think": 2,
+              "pct": 40.0
+            },
+            "multilingual_it": {
+              "n": 7,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ja": {
+              "n": 5,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_ru": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "multilingual_zh": {
+              "n": 8,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "prose": {
+              "n": 31,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "science": {
+              "n": 53,
+              "mid_think": 3,
+              "pct": 5.7
+            },
+            "swe": {
+              "n": 91,
+              "mid_think": 11,
+              "pct": 12.1
+            }
+          }
+        }
+      }
+    },
+    "domain_counts_calib_rows": {
+      "chat": 92,
+      "swe": 91,
+      "math": 91,
+      "agent_terminal": 20,
+      "multilingual_fr": 8,
+      "multilingual_de": 7,
+      "science": 53,
+      "instruction_following": 52,
+      "agent_tool": 21,
+      "prose": 31,
+      "multilingual_es": 7,
+      "multilingual_zh": 8,
+      "multilingual_it": 7,
+      "multilingual_ja": 5,
+      "multilingual_ar": 6,
+      "multilingual_ru": 8,
+      "multilingual_hi": 5
+    },
+    "mode_counts_calib_rows": {
+      "low": 186,
+      "off": 210,
+      "full": 116
+    },
+    "budget_split_at_min_len": {
+      "length": 2048,
+      "prompt_tokens": 170267,
+      "think_tokens": 172462,
+      "final_tokens": 268131,
+      "prompt_pct": 27.9,
+      "think_pct": 28.2,
+      "final_pct": 43.9
+    }
+  },
+  "data/calib-cascade-qwenfinals.jsonl": {
+    "path": "data/calib-cascade-qwenfinals.jsonl",
+    "rows_audited": 769,
+    "calib_rows": 512,
+    "lengths": {
+      "2048": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "partial_final": 50,
+            "complete": 306,
+            "pre_think": 163,
+            "mid_think": 250
+          },
+          "mid_think_pct": 32.51,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 39.79,
+          "reaches_final_pct": 46.29,
+          "empty_think_pct": 0.13,
+          "kept_tokens": 1183604,
+          "padding_waste_pct": 24.85,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 458,
+              "mid_think": 98,
+              "pct": 21.4
+            },
+            "conversational_agent": {
+              "n": 26,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 37,
+              "mid_think": 9,
+              "pct": 24.3
+            },
+            "math": {
+              "n": 145,
+              "mid_think": 113,
+              "pct": 77.9
+            },
+            "science": {
+              "n": 82,
+              "mid_think": 29,
+              "pct": 35.4
+            },
+            "swe": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 15,
+              "mid_think": 1,
+              "pct": 6.7
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "partial_final": 31,
+            "complete": 200,
+            "pre_think": 109,
+            "mid_think": 172
+          },
+          "mid_think_pct": 33.59,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 39.06,
+          "reaches_final_pct": 45.12,
+          "empty_think_pct": 0.2,
+          "kept_tokens": 792644,
+          "padding_waste_pct": 24.41,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 290,
+              "mid_think": 65,
+              "pct": 22.4
+            },
+            "conversational_agent": {
+              "n": 17,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 27,
+              "mid_think": 7,
+              "pct": 25.9
+            },
+            "math": {
+              "n": 104,
+              "mid_think": 77,
+              "pct": 74.0
+            },
+            "science": {
+              "n": 60,
+              "mid_think": 22,
+              "pct": 36.7
+            },
+            "swe": {
+              "n": 3,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 11,
+              "mid_think": 1,
+              "pct": 9.1
+            }
+          }
+        }
+      },
+      "4096": {
+        "all_rows": {
+          "n": 769,
+          "states": {
+            "partial_final": 43,
+            "complete": 401,
+            "pre_think": 102,
+            "mid_think": 223
+          },
+          "mid_think_pct": 29.0,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 52.15,
+          "reaches_final_pct": 57.74,
+          "empty_think_pct": 0.13,
+          "kept_tokens": 2034106,
+          "padding_waste_pct": 35.42,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 458,
+              "mid_think": 86,
+              "pct": 18.8
+            },
+            "conversational_agent": {
+              "n": 26,
+              "mid_think": 1,
+              "pct": 3.8
+            },
+            "instruction_following": {
+              "n": 37,
+              "mid_think": 5,
+              "pct": 13.5
+            },
+            "math": {
+              "n": 145,
+              "mid_think": 104,
+              "pct": 71.7
+            },
+            "science": {
+              "n": 82,
+              "mid_think": 25,
+              "pct": 30.5
+            },
+            "swe": {
+              "n": 6,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 15,
+              "mid_think": 2,
+              "pct": 13.3
+            }
+          }
+        },
+        "calib_rows": {
+          "n": 512,
+          "states": {
+            "partial_final": 26,
+            "complete": 266,
+            "pre_think": 69,
+            "mid_think": 151
+          },
+          "mid_think_pct": 29.49,
+          "unclosed_think_pct": 0.0,
+          "complete_pct": 51.95,
+          "reaches_final_pct": 57.03,
+          "empty_think_pct": 0.2,
+          "kept_tokens": 1367346,
+          "padding_waste_pct": 34.8,
+          "mid_think_by_domain": {
+            "chat": {
+              "n": 290,
+              "mid_think": 56,
+              "pct": 19.3
+            },
+            "conversational_agent": {
+              "n": 17,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "instruction_following": {
+              "n": 27,
+              "mid_think": 3,
+              "pct": 11.1
+            },
+            "math": {
+              "n": 104,
+              "mid_think": 72,
+              "pct": 69.2
+            },
+            "science": {
+              "n": 60,
+              "mid_think": 18,
+              "pct": 30.0
+            },
+            "swe": {
+              "n": 3,
+              "mid_think": 0,
+              "pct": 0.0
+            },
+            "terminal_agent": {
+              "n": 11,
+              "mid_think": 2,
+              "pct": 18.2
+            }
+          }
+        }
+      }
+    },
+    "domain_counts_calib_rows": {
+      "chat": 290,
+      "science": 60,
+      "instruction_following": 27,
+      "conversational_agent": 17,
+      "math": 104,
+      "terminal_agent": 11,
+      "swe": 3
+    },
+    "mode_counts_calib_rows": {
+      "inline": 512
+    },
+    "budget_split_at_min_len": {
+      "length": 2048,
+      "prompt_tokens": 329677,
+      "think_tokens": 392817,
+      "final_tokens": 70150,
+      "prompt_pct": 41.6,
+      "think_pct": 49.6,
+      "final_pct": 8.9
+    }
+  },
+  "token_budgets": [
+    {
+      "path": "data/calib-cascade-v1.jsonl",
+      "num_samples": 999,
+      "max_seq_length": 4096,
+      "kept_tokens": 2630868,
+      "fill_pct": 64.29
+    },
+    {
+      "path": "out/calib/calib-qwen-strata-v1.jsonl",
+      "num_samples": 999,
+      "max_seq_length": 4096,
+      "kept_tokens": 1653998,
+      "fill_pct": 40.42
+    },
+    {
+      "path": "data/calib-cascade-v1.jsonl",
+      "num_samples": 622,
+      "max_seq_length": 4096,
+      "kept_tokens": 1656070,
+      "fill_pct": 65.0
+    }
+  ]
+}
