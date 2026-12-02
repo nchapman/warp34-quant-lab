@@ -106,8 +106,12 @@ def _compiled_catq_step(
             t_soft = (torch.tanh(s * (w_hat - threshold)) + torch.tanh(s * (w_hat + threshold))) * inv_denom
             q_grouped = t_soft * alpha_bf16_f32
         elif stage == 2:
+            s_ste = st_buf[2]
+            inv_denom_ste = st_buf[3]
             t_hard = torch.clamp(torch.round(w_hat / (2.0 * threshold).clamp(min=1e-6)), -1.0, 1.0)
-            t_surr = (torch.tanh(s * (w_hat - threshold)) + torch.tanh(s * (w_hat + threshold))) * inv_denom
+            t_surr = (
+                torch.tanh(s_ste * (w_hat - threshold)) + torch.tanh(s_ste * (w_hat + threshold))
+            ) * inv_denom_ste
             t_val = t_hard + (t_surr - t_surr.detach())
             q_grouped = t_val * alpha_bf16_f32
         else:
@@ -130,6 +134,7 @@ class CATQTernaryParametrization(nn.Module):
         shift_mu: bool = True,
         init_round_thd: float = 0.5,
         s0: float = 30.0,
+        ste_sharpness: float = 0.0,
         gamma: float = 0.8,
         phi_x_n: float = 3.0,
         learnable_mu: bool = True,
@@ -155,6 +160,7 @@ class CATQTernaryParametrization(nn.Module):
         self.shift_mu = bool(shift_mu)
         self.init_round_thd = float(init_round_thd)
         self.s0 = float(s0)
+        self.ste_sharpness = float(ste_sharpness) if float(ste_sharpness) > 0.0 else float(s0)
         self.gamma = float(gamma)
         self.phi_x_n = float(phi_x_n)
         self.learnable_mu = bool(learnable_mu)
@@ -188,7 +194,7 @@ class CATQTernaryParametrization(nn.Module):
 
         self.register_buffer("init_mu", mu0.contiguous())
         self.register_buffer("init_scale", alpha0.contiguous())
-        self.register_buffer("_st_buf", torch.zeros(2, device=dev, dtype=torch.float32), persistent=False)
+        self.register_buffer("_st_buf", torch.zeros(4, device=dev, dtype=torch.float32), persistent=False)
         self._scale_mode_code = (
             0 if init_scale_mode == "mse" else (2 if init_scale_mode == "absmean_raw" else 1)
         )
@@ -281,10 +287,13 @@ class CATQTernaryParametrization(nn.Module):
         if self.proxy_weight is not None:
             return self.proxy_weight
         stage, s = self._sharpness(float(self.progress))
+        s_ste = max(self.ste_sharpness, 1e-3)
         if base_weight.is_cuda and torch.is_grad_enabled():
             with torch.no_grad():
                 self._st_buf[0] = s
                 self._st_buf[1] = 1.0 / (2.0 * math.tanh(max(s, 1e-3)))
+                self._st_buf[2] = s_ste
+                self._st_buf[3] = 1.0 / (2.0 * math.tanh(s_ste))
             return _compiled_catq_step(
                 base_weight,
                 self.lora_A,
@@ -310,10 +319,10 @@ class CATQTernaryParametrization(nn.Module):
             t_soft = soft_ternarize(w_hat, s, threshold)
             q_grouped = t_soft * alpha
         else:
-            # Stage 2: exact hard ternarization in forward + terminal-s0 smooth surrogate in backward
+            # Stage 2: exact hard ternarization in forward + smooth surrogate in backward
             t_hard = torch.clamp(torch.round(w_hat / (2.0 * threshold).clamp(min=1e-6)), -1.0, 1.0)
             if torch.is_grad_enabled():
-                t_surr = soft_ternarize(w_hat, self.s0, threshold)
+                t_surr = soft_ternarize(w_hat, s_ste, threshold)
                 t_val = t_hard + (t_surr - t_surr.detach())
             else:
                 t_val = t_hard
@@ -434,7 +443,9 @@ def build_catq_bank(
     lora_lr: float = 0.0027,
     overlap_lr_mult: float = 1.0,
     init_scale_mode: str = "absmean",
+    init_round_thd: float = 0.5,
     s0: float = 30.0,
+    ste_sharpness: float = 0.0,
     gamma: float = 0.8,
     phi_x_n: float = 3.0,
     loss_function: str = "huber",
@@ -442,6 +453,12 @@ def build_catq_bank(
     grad_clip: float = 1.0,
     dampening_frac: float = 0.01,
     seed: int = 42,
+    sens_lr_mult: float = 1.0,
+    sens_rank_mult: int = 1,
+    coopt_bf16: bool = False,
+    coopt_lr: float = 1e-3,
+    cos_loss_weight: float = 0.0,
+    commit_loss_weight: float = 0.0,
 ) -> dict:
     """Run CAT-Q sliding-layer ternarization across all decoder layers and emit an RCO candidate bank.
 
@@ -579,6 +596,15 @@ def build_catq_bank(
     )
 
     had_hooks = attach_fast_hadamard_hooks(model, groups, hadamard_block_size)
+    text_model_ref, text_prefix = get_text_model(model)
+    sensitive_suffixes = ("in_proj_z", "out_proj", "v_proj", "k_proj")
+    clean_bf16_params: dict[str, tuple[nn.Parameter, torch.Tensor]] = {}
+    if coopt_bf16:
+        for l_idx in range(num_layers):
+            for pn, p in text_model_ref.layers[l_idx].named_parameters():
+                if any(k in pn for k in ("norm", "A_log", "dt_bias", "conv1d", "in_proj_a", "in_proj_b")):
+                    full_k = f"{text_prefix}.layers.{l_idx}.{pn}"
+                    clean_bf16_params[full_k] = (p, p.data.detach().cpu().clone())
     active_params: dict[int, dict[str, tuple[nn.Linear, CATQTernaryParametrization, torch.Tensor]]] = {}
     group_costs: list[tuple[int, ...]] = [() for _ in groups]
     matrix_summaries: dict[str, list[dict]] = {}
@@ -593,9 +619,28 @@ def build_catq_bank(
             for l_map in active_params.values():
                 for _lin, catq_p, _cw in l_map.values():
                     catq_p.bypass_to_clean = True
+            active_bf16_saved: list[tuple[nn.Parameter, torch.Tensor]] = []
+            if coopt_bf16:
+                for l_idx in range(w_start, w_end):
+                    pref = f"{text_prefix}.layers.{l_idx}."
+                    for fk, (p, orig_cpu) in clean_bf16_params.items():
+                        if fk.startswith(pref):
+                            active_bf16_saved.append((p, p.data.detach().clone()))
+                            p.data.copy_(orig_cpu.to(device=p.device, dtype=p.dtype))
             try:
-                fp_target_rows = _run_layers_on_rows(fp_rows, w_start, w_end)
+                if commit_end > w_start and commit_end < w_end:
+                    fp_commit_rows: list[torch.Tensor] | None = _run_layers_on_rows(
+                        fp_rows, w_start, commit_end
+                    )
+                    fp_target_rows = _run_layers_on_rows(fp_commit_rows, commit_end, w_end)
+                    if commit_end < num_layers:
+                        fp_rows = fp_commit_rows
+                else:
+                    fp_commit_rows = None
+                    fp_target_rows = _run_layers_on_rows(fp_rows, w_start, w_end)
             finally:
+                for p, cur_val in active_bf16_saved:
+                    p.data.copy_(cur_val)
                 for l_map in active_params.values():
                     for _lin, catq_p, _cw in l_map.values():
                         catq_p.bypass_to_clean = False
@@ -612,12 +657,16 @@ def build_catq_bank(
                     for m_name in grp["members"]:
                         lin = model.get_submodule(m_name)
                         clean_w_cpu = lin.weight.data.detach().cpu().clone()
+                        is_sens = m_name.endswith(sensitive_suffixes) or l_idx == 0
+                        eff_rank = int(lora_rank) * (int(sens_rank_mult) if is_sens else 1)
                         catq_p = CATQTernaryParametrization(
                             lin.weight.data,
                             group_size=tern_opt.group_size,
-                            lora_rank=lora_rank,
+                            lora_rank=eff_rank,
                             init_scale_mode=init_scale_mode,
+                            init_round_thd=init_round_thd,
                             s0=s0,
+                            ste_sharpness=ste_sharpness,
                             gamma=gamma,
                             phi_x_n=phi_x_n,
                         )
@@ -629,31 +678,45 @@ def build_catq_bank(
             opt_groups: list[dict] = []
             for l_idx in range(w_start, w_end):
                 lr_mult = 1.0 if l_idx in fresh_layers else float(overlap_lr_mult)
-                lm_ps: list[nn.Parameter] = []
-                lora_ps: list[nn.Parameter] = []
-                for _lin, catq_p, _cw in active_params[l_idx].values():
+                for m_name, (_lin, catq_p, _cw) in active_params[l_idx].items():
                     for p in catq_p.parameters():
                         p.requires_grad_(True)
-                    lm_ps.extend(catq_p.lm_parameters())
-                    lora_ps.extend(catq_p.lora_parameters())
-                if lm_ps and lm_lr > 0.0:
-                    opt_groups.append(
-                        {
-                            "params": lm_ps,
-                            "lr": lm_lr * lr_mult,
-                            "base_lr": lm_lr * lr_mult,
-                            "weight_decay": 0.0,
-                        }
-                    )
-                if lora_ps and lora_lr > 0.0:
-                    opt_groups.append(
-                        {
-                            "params": lora_ps,
-                            "lr": lora_lr * lr_mult,
-                            "base_lr": lora_lr * lr_mult,
-                            "weight_decay": 0.0,
-                        }
-                    )
+                    is_sens = m_name.endswith(sensitive_suffixes) or l_idx == 0
+                    m_mult = lr_mult * (float(sens_lr_mult) if is_sens else 1.0)
+                    lm_ps = list(catq_p.lm_parameters())
+                    lora_ps = list(catq_p.lora_parameters())
+                    if lm_ps and lm_lr > 0.0:
+                        opt_groups.append(
+                            {
+                                "params": lm_ps,
+                                "lr": lm_lr * m_mult,
+                                "base_lr": lm_lr * m_mult,
+                                "weight_decay": 0.0,
+                            }
+                        )
+                    if lora_ps and lora_lr > 0.0:
+                        opt_groups.append(
+                            {
+                                "params": lora_ps,
+                                "lr": lora_lr * m_mult,
+                                "base_lr": lora_lr * m_mult,
+                                "weight_decay": 0.0,
+                            }
+                        )
+                if coopt_bf16 and coopt_lr > 0.0:
+                    pref = f"{text_prefix}.layers.{l_idx}."
+                    bf16_ps = [p for fk, (p, _orig) in clean_bf16_params.items() if fk.startswith(pref)]
+                    for p in bf16_ps:
+                        p.requires_grad_(True)
+                    if bf16_ps:
+                        opt_groups.append(
+                            {
+                                "params": bf16_ps,
+                                "lr": coopt_lr * lr_mult,
+                                "base_lr": coopt_lr * lr_mult,
+                                "weight_decay": 0.0,
+                            }
+                        )
 
             all_trainable = [p for pg in opt_groups for p in pg["params"]]
             optimizer = (
@@ -700,19 +763,50 @@ def build_catq_bank(
                 for lin, catq_p, _cw in active_params[l_idx].values()
             ]
 
+            use_commit_loss = (
+                float(commit_loss_weight) > 0.0
+                and fp_commit_rows is not None
+                and commit_end > w_start
+                and commit_end < w_end
+            )
             # Pre-pack window input/target microbatches once instead of re-concatenating every epoch
             win_cache_gpu = device.type == "cuda" and (
-                torch.cuda.mem_get_info(device)[0] > (hidden_bytes * 2 + 18 * (1024**3))
+                torch.cuda.mem_get_info(device)[0]
+                > (hidden_bytes * (3 if use_commit_loss else 2) + 18 * (1024**3))
             )
-            win_batches: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]] = []
+            win_batches: list[
+                tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]
+            ] = []
             for b_idxs in tight_batches:
                 hq_b, vm_b = _pack_rows(quant_rows, b_idxs)
                 ht_b, _ = _pack_rows(fp_target_rows, b_idxs)
+                hc_b = (
+                    _pack_rows(fp_commit_rows, b_idxs)[0]
+                    if (use_commit_loss and fp_commit_rows is not None)
+                    else None
+                )
                 if not win_cache_gpu and device.type == "cuda":
                     hq_b = hq_b.cpu().pin_memory()
                     ht_b = ht_b.cpu().pin_memory()
+                    if hc_b is not None:
+                        hc_b = hc_b.cpu().pin_memory()
                     vm_b = vm_b.cpu().pin_memory() if vm_b is not None else None
-                win_batches.append((hq_b, ht_b, vm_b))
+                win_batches.append((hq_b, ht_b, hc_b, vm_b))
+            del fp_target_rows
+
+            def _pointwise_loss(
+                pred_t: torch.Tensor, targ_t: torch.Tensor, _hd: float = huber_delta
+            ) -> torch.Tensor:
+                if loss_function == "mse":
+                    val = F.mse_loss(pred_t, targ_t)
+                elif loss_function == "huber":
+                    val = F.huber_loss(pred_t, targ_t, delta=_hd)
+                else:
+                    raise ValueError(f"Unsupported loss_function={loss_function!r}")
+                if cos_loss_weight > 0.0:
+                    cos_pen = (1.0 - F.cosine_similarity(pred_t, targ_t, dim=-1)).mean()
+                    val = val + float(cos_loss_weight) * cos_pen
+                return val
 
             try:
                 for _ep in range(epochs):
@@ -747,7 +841,7 @@ def build_catq_bank(
                         step_loss_acc: torch.Tensor | None = None
                         try:
                             for b_i in sub_b_idxs:
-                                hq_src, ht_src, vm_src = win_batches[b_i]
+                                hq_src, ht_src, hc_src, vm_src = win_batches[b_i]
                                 h_q = (
                                     hq_src
                                     if hq_src.device == device
@@ -758,6 +852,15 @@ def build_catq_bank(
                                     if ht_src.device == device
                                     else ht_src.to(device=device, non_blocking=True)
                                 )
+                                h_c_targ = (
+                                    None
+                                    if hc_src is None
+                                    else (
+                                        hc_src
+                                        if hc_src.device == device
+                                        else hc_src.to(device=device, non_blocking=True)
+                                    )
+                                )
                                 vmask = (
                                     vm_src
                                     if (vm_src is None or vm_src.device == device)
@@ -766,6 +869,7 @@ def build_catq_bank(
                                 pos_emb, text_pos = _get_pos(h_q.shape[1], h_q.shape[0], h_q)
 
                                 h_cur = h_q
+                                h_commit_pred: torch.Tensor | None = None
                                 for l_idx in range(w_start, w_end):
                                     res = text_model.layers[l_idx](
                                         h_cur,
@@ -776,6 +880,8 @@ def build_catq_bank(
                                         use_cache=False,
                                     )
                                     h_cur = res[0] if isinstance(res, tuple) else res
+                                    if use_commit_loss and (l_idx + 1) == commit_end:
+                                        h_commit_pred = h_cur
 
                                 if vmask is not None:
                                     pred_f32 = h_cur[vmask].float()
@@ -784,12 +890,17 @@ def build_catq_bank(
                                     pred_f32 = h_cur.float()
                                     targ_f32 = h_t.float()
 
-                                if loss_function == "mse":
-                                    mb_loss = F.mse_loss(pred_f32, targ_f32)
-                                elif loss_function == "huber":
-                                    mb_loss = F.huber_loss(pred_f32, targ_f32, delta=huber_delta)
-                                else:
-                                    raise ValueError(f"Unsupported loss_function={loss_function!r}")
+                                mb_loss = _pointwise_loss(pred_f32, targ_f32)
+                                if use_commit_loss and h_commit_pred is not None and h_c_targ is not None:
+                                    if vmask is not None:
+                                        c_pred_f32 = h_commit_pred[vmask].float()
+                                        c_targ_f32 = h_c_targ[vmask].float()
+                                    else:
+                                        c_pred_f32 = h_commit_pred.float()
+                                        c_targ_f32 = h_c_targ.float()
+                                    c_loss = _pointwise_loss(c_pred_f32, c_targ_f32)
+                                    w_c = float(commit_loss_weight)
+                                    mb_loss = (1.0 - w_c) * mb_loss + w_c * c_loss
 
                                 unscaled_loss = mb_loss / n_sub
                                 if optimizer is not None:
@@ -832,7 +943,6 @@ def build_catq_bank(
 
             last_loss = float(last_loss_t.item()) if last_loss_t is not None else 0.0
             del win_batches
-            del fp_target_rows
             if optimizer is not None:
                 del optimizer
 
@@ -848,7 +958,37 @@ def build_catq_bank(
 
             # Now `[w_start, commit_end)` has exact clean pre-LoRA rotated base weights -> advance `fp_rows`!
             if commit_end > w_start and commit_end < num_layers:
-                fp_rows = _run_layers_on_rows(fp_rows, w_start, commit_end)
+                if fp_commit_rows is not None:
+                    if coopt_bf16:
+                        for l_idx in range(w_start, commit_end):
+                            pref = f"{text_prefix}.layers.{l_idx}."
+                            for fk, (p, _orig_cpu) in clean_bf16_params.items():
+                                if fk.startswith(pref):
+                                    p.requires_grad_(False)
+                    fp_rows = fp_commit_rows
+                    fp_commit_rows = None
+                else:
+                    committed_bf16_saved: list[tuple[nn.Parameter, torch.Tensor]] = []
+                    if coopt_bf16:
+                        for l_idx in range(w_start, commit_end):
+                            pref = f"{text_prefix}.layers.{l_idx}."
+                            for fk, (p, orig_cpu) in clean_bf16_params.items():
+                                if fk.startswith(pref):
+                                    p.requires_grad_(False)
+                                    committed_bf16_saved.append((p, p.data.detach().clone()))
+                                    p.data.copy_(orig_cpu.to(device=p.device, dtype=p.dtype))
+                    try:
+                        fp_rows = _run_layers_on_rows(fp_rows, w_start, commit_end)
+                    finally:
+                        for p, cur_val in committed_bf16_saved:
+                            p.data.copy_(cur_val)
+            elif coopt_bf16 and commit_end > w_start:
+                for l_idx in range(w_start, commit_end):
+                    pref = f"{text_prefix}.layers.{l_idx}."
+                    for fk, (p, _orig_cpu) in clean_bf16_params.items():
+                        if fk.startswith(pref):
+                            p.requires_grad_(False)
+            del fp_commit_rows
 
             # Finalize each committed layer sequentially (`l_idx` in `w_start .. commit_end - 1`)
             for l_idx in range(w_start, commit_end):
@@ -1043,6 +1183,13 @@ def build_catq_bank(
                     parametrize.remove_parametrizations(lin, "weight", leave_parametrized=False)
         for hk in had_hooks:
             hk.remove()
+        if coopt_bf16 and clean_bf16_params:
+            bf16_overrides_out = {
+                fk: p.data.detach().cpu().clone() for fk, (p, _orig) in clean_bf16_params.items()
+            }
+            torch.save(bf16_overrides_out, bank_dir / "catq_bf16_overrides.pt")
+            for p, _orig in clean_bf16_params.values():
+                p.requires_grad_(False)
 
     manifest = {
         "schema_version": 1,
@@ -1059,11 +1206,14 @@ def build_catq_bank(
             "lora_lr": lora_lr,
             "overlap_lr_mult": overlap_lr_mult,
             "init_scale_mode": init_scale_mode,
+            "init_round_thd": init_round_thd,
             "s0": s0,
+            "ste_sharpness": ste_sharpness,
             "gamma": gamma,
             "phi_x_n": phi_x_n,
             "loss_function": loss_function,
             "huber_loss_max": huber_loss_max,
+            "commit_loss_weight": commit_loss_weight,
         },
         "window_logs": window_logs,
         "options": [

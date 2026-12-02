@@ -138,12 +138,54 @@ def add_ternary_subparser(subparsers: argparse._SubParsersAction) -> None:
     p.add_argument("--lora-lr", type=float, default=0.0027, help="CAT-Q pre-quant LoRA learning rate")
     p.add_argument("--overlap-lr-mult", type=float, default=1.0, help="LR multiplier on overlapped layers")
     p.add_argument("--init-scale-mode", choices=["absmean", "absmean_raw", "mse"], default="absmean")
+    p.add_argument(
+        "--init-round-thd",
+        type=float,
+        default=0.5,
+        help="Initial CAT-Q rounding deadzone threshold (0.5 default; ~0.38 targets ~33% zero density)",
+    )
     p.add_argument("--s0", type=float, default=30.0, help="Softened Ternarization terminal sharpness s0")
+    p.add_argument(
+        "--ste-sharpness",
+        type=float,
+        default=0.0,
+        help="Stage-2 hard-ternary backward STE surrogate sharpness (0 uses s0; ~6.0 prevents Stage-2 gradient starvation)",
+    )
     p.add_argument("--gamma", type=float, default=0.8, help="Fraction of steps in differentiable ST stage")
     p.add_argument(
         "--phi-x-n", type=float, default=3.0, help="Exponent n in ST sharpness schedule (t/gamma)^n"
     )
     p.add_argument("--catq-loss", choices=["huber", "mse"], default="huber", help="CAT-Q window loss")
+    p.add_argument(
+        "--catq-commit-loss-weight",
+        type=float,
+        default=0.0,
+        help="Blend weight in [0, 1) for direct teacher supervision at commit_end boundary inside each window",
+    )
+    p.add_argument(
+        "--catq-sens-lr-mult",
+        type=float,
+        default=1.0,
+        help="LR multiplier for high-sensitivity projections (in_proj_z, out_proj, v_proj, k_proj, Layer 0)",
+    )
+    p.add_argument(
+        "--catq-sens-rank-mult",
+        type=int,
+        default=1,
+        help="LoRA rank multiplier for high-sensitivity projections (in_proj_z, out_proj, v_proj, k_proj, Layer 0)",
+    )
+    p.add_argument(
+        "--catq-coopt-bf16",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Co-optimize existing BF16 RMSNorm & GDN scalars/conv1d during CAT-Q windows",
+    )
+    p.add_argument(
+        "--catq-coopt-lr", type=float, default=1e-3, help="Learning rate for CAT-Q BF16 co-optimization"
+    )
+    p.add_argument(
+        "--catq-cos-weight", type=float, default=0.0, help="Cosine similarity loss weight in CAT-Q"
+    )
 
     # E2E Scale/Norm/GDN-Gate KL QAT & RCO search
     p.add_argument(
@@ -423,12 +465,20 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
                 lora_lr=args.lora_lr,
                 overlap_lr_mult=args.overlap_lr_mult,
                 init_scale_mode=args.init_scale_mode,
+                init_round_thd=args.init_round_thd,
                 s0=args.s0,
+                ste_sharpness=args.ste_sharpness,
                 gamma=args.gamma,
                 phi_x_n=args.phi_x_n,
                 loss_function=args.catq_loss,
                 dampening_frac=args.dampening_frac,
                 seed=args.seed,
+                sens_lr_mult=args.catq_sens_lr_mult,
+                sens_rank_mult=args.catq_sens_rank_mult,
+                coopt_bf16=args.catq_coopt_bf16,
+                coopt_lr=args.catq_coopt_lr,
+                cos_loss_weight=args.catq_cos_weight,
+                commit_loss_weight=args.catq_commit_loss_weight,
             )
         del model
         if torch.cuda.is_available():
@@ -653,7 +703,11 @@ def run_ternary_cli(args: argparse.Namespace) -> dict:
 
             code_overrides = None
             scale_overrides = None
-            bf16_overrides = None
+            bf16_overrides = (
+                torch.load(bank_dir / "catq_bf16_overrides.pt", map_location="cpu", weights_only=True)
+                if (bank_dir / "catq_bf16_overrides.pt").is_file()
+                else None
+            )
             if args.lsq_qat and name == "all_low" and not is_pre_qat and low_st_cached is not None:
                 code_overrides = low_st_cached.get("code_overrides") or None
                 scale_overrides = low_st_cached.get("scale_overrides")
