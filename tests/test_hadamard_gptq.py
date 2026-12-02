@@ -614,6 +614,39 @@ class RotExperimentTests(unittest.TestCase):
     def test_mtp_donor_graft(self):
         test_mtp_donor_grafts_stripped_mtp_tensors()
 
+    def test_sensenova_loop_support(self):
+        from warp_quant.hadamard_gptq import _copy_remote_code_files
+        from warp_quant.models import MODELS, needs_trust_remote_code
+
+        assert "sensenova-loop-9b" in MODELS
+        assert MODELS["sensenova-loop-9b"]["arch"] == "sensenova_loop"
+
+        text_pat = re.compile(TEXT_TARGET_RE.removeprefix("re:"))
+        for excluded in (
+            "model.language_model.layers.4.mhc_attn",
+            "model.language_model.layers.4.mhc_ffn",
+            "model.language_model.loop_gate",
+        ):
+            assert not text_pat.search(excluded), f"must not quantize {excluded}"
+
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src"
+            dst = Path(td) / "dst"
+            src.mkdir()
+            dst.mkdir()
+            (src / "config.json").write_text(json.dumps({"model_type": "sensenova_loop"}))
+            (src / "modeling_sensenova_loop.py").write_text("# remote code\n")
+            assert needs_trust_remote_code(str(src)) is True
+
+            copied = _copy_remote_code_files(src, dst)
+            assert copied == ["modeling_sensenova_loop.py"]
+            assert (dst / "modeling_sensenova_loop.py").is_file()
+
+            qwen_dir = Path(td) / "qwen"
+            qwen_dir.mkdir()
+            (qwen_dir / "config.json").write_text(json.dumps({"model_type": "qwen3_5"}))
+            assert needs_trust_remote_code(str(qwen_dir)) is False
+
 
 if __name__ == "__main__":
     unittest.main()

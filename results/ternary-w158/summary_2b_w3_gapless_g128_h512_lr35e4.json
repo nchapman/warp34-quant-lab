@@ -1,0 +1,51 @@
+{
+  "tag": "w3_gapless_g128_h512_lr35e4",
+  "config": {
+    "tag": "w3_gapless_g128_h512_lr35e4",
+    "gpu": 1,
+    "bank_dir": "out/bank_catq_w158_g128_h512",
+    "group_size": 128,
+    "latent_lr": 0.0035,
+    "scale_lr": 0.005,
+    "max_steps": 1500,
+    "warmup_freeze": 40,
+    "tail_freeze": 240,
+    "seed": 102
+  },
+  "init_val_kl": 1.525422066450119,
+  "best_val_kl": 0.6017075628042221,
+  "best_step": 1500,
+  "init_ternary_stats": {
+    "zero_density": 0.4593140451915403,
+    "flip_rate": 0.0,
+    "mean_alpha": 1.0
+  },
+  "final_ternary_stats": {
+    "zero_density": 0.45053647709184463,
+    "flip_rate": 0.035860639828789856,
+    "mean_alpha": 0.9927126320950482
+  },
+  "probe_v4_wkl": 0.600858,
+  "probe_v4_mkl": 0.527498,
+  "probe_v4_ppl": 4.4379,
+  "probe_guard_wkl": 1.042382,
+  "probe_guard_mkl": 0.860245,
+  "probe_v4_domains": {
+    "belebele_arb_Arab": 1.37909,
+    "belebele_deu_Latn": 1.061695,
+    "belebele_fra_Latn": 0.821526,
+    "belebele_hin_Deva": 1.565236,
+    "belebele_ita_Latn": 0.98214,
+    "belebele_jpn_Jpan": 1.221256,
+    "belebele_rus_Cyrl": 1.020954,
+    "belebele_spa_Latn": 0.78566,
+    "belebele_zho_Hans": 0.767652,
+    "chat": 0.62811,
+    "conversational_agent": 0.508904,
+    "instruction_following": 0.500751,
+    "math": 0.344433,
+    "science": 0.479304,
+    "swe": 0.866418,
+    "terminal_agent": 0.622827
+  }
+}

@@ -27,7 +27,13 @@ from transformers import AutoProcessor
 
 from warp_quant.cachepath import resolve_snapshot
 from warp_quant.lablog import log_event, run_done, run_fail
-from warp_quant.models import gguf_model_class, model_class, quant_recipe, resolve
+from warp_quant.models import (
+    gguf_model_class,
+    model_class,
+    needs_trust_remote_code,
+    quant_recipe,
+    resolve,
+)
 from warp_quant.stamp import (
     build_generation_config,
     check_template_renders,
@@ -37,6 +43,25 @@ from warp_quant.stamp import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _from_pretrained_kwargs(hub_id: str | Path) -> dict[str, object]:
+    return {"trust_remote_code": True} if needs_trust_remote_code(str(hub_id)) else {}
+
+
+def _copy_remote_code_files(src_dir: str | Path, dst_dir: Path) -> list[str]:
+    """Copy custom modeling *.py files from a local snapshot directory into dst_dir."""
+    import shutil
+
+    src = Path(src_dir)
+    if not src.is_dir():
+        return []
+    copied: list[str] = []
+    for py_file in sorted(src.glob("*.py")):
+        shutil.copy2(py_file, dst_dir / py_file.name)
+        copied.append(py_file.name)
+    return copied
+
 
 # Unanchored prefix + anchored suffix regexes so targets match identically in:
 #   1. HuggingFace / llmcompressor (`model.language_model.layers.0...`, `model.visual...`)
@@ -1245,15 +1270,16 @@ def run_quantize(args: argparse.Namespace) -> None:
     )
 
     output_dir.mkdir(parents=True, exist_ok=False)
+    fp_kwargs = _from_pretrained_kwargs(hub_id)
     model_cls = model_class(hub_id)
     if model_cls.__name__ == "Qwen3_5MoeForConditionalGeneration":
         from llmcompressor.modeling.moe.linearize import load_quantizable_moe
 
         with load_quantizable_moe(model_cls):
-            model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0})
+            model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0}, **fp_kwargs)
     else:
-        model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0})
-    processor = AutoProcessor.from_pretrained(hub_id)
+        model = model_cls.from_pretrained(hub_id, dtype="auto", device_map={"": 0}, **fp_kwargs)
+    processor = AutoProcessor.from_pretrained(hub_id, **fp_kwargs)
 
     scheme = QuantizationScheme(
         targets=[TEXT_TARGET_RE],
@@ -1436,17 +1462,27 @@ def run_quantize(args: argparse.Namespace) -> None:
         return _orig_finalize(self, *a, **k)
 
     GPTQModifier.on_finalize = _capture_finalize
+    lang_mod = getattr(getattr(model, "model", model), "language_model", None)
+    is_looped = hasattr(lang_mod, "_loop_plan")
+    oneshot_kwargs: dict[str, object] = {
+        "model": model,
+        "dataset": ds,
+        "recipe": recipe,
+        "max_seq_length": max_seq_length,
+        "num_calibration_samples": num_samples,
+        "sequential_offload_device": args.sequential_offload_device,
+        "shuffle_calibration_samples": True,
+    }
+    if is_looped:
+        # Looped / mHC models (e.g. SenseNova-Loop-9B) execute shared physical layers
+        # multiple times via _loop_plan; run BasicPipeline so Hessians accumulate across
+        # all loop visits without single-pass sequential tracing.
+        oneshot_kwargs["pipeline"] = "basic"
+        oneshot_kwargs["trust_remote_code_model"] = True
+        log_event("ROT_QUANT_LOOP_PIPELINE", loop_len=len(lang_mod._loop_plan), pipeline="basic")
     t0 = time.time()
     try:
-        oneshot(
-            model=model,
-            dataset=ds,
-            recipe=recipe,
-            max_seq_length=max_seq_length,
-            num_calibration_samples=num_samples,
-            sequential_offload_device=args.sequential_offload_device,
-            shuffle_calibration_samples=True,
-        )
+        oneshot(**oneshot_kwargs)
     finally:
         GPTQModifier.on_finalize = _orig_finalize
     quant_Wall_s = round(time.time() - t0, 2)
@@ -1456,6 +1492,7 @@ def run_quantize(args: argparse.Namespace) -> None:
         raise RuntimeError(f"GPTQ fell back to RTN on {len(rtn)} modules: {rtn[:5]}")
 
     model.save_pretrained(str(output_dir), save_compressed=True)
+    _copy_remote_code_files(hub_id, output_dir)
     processor.save_pretrained(str(output_dir))
     ensure_processor_configs(
         str(output_dir),
@@ -1473,7 +1510,7 @@ def run_quantize(args: argparse.Namespace) -> None:
         precomputed_packed=precomputed_packed,
         quantize_mtp_fc_w8=want_head_w8,
         quantize_lm_head_w8=want_lm_head_w8,
-        mtp_donor=info.get("mtp_donor"),
+        mtp_donor=info.get("mtp_donor") or (hub_id if is_looped else None),
         mtp_donor_revision=info.get("mtp_donor_revision"),
     )
     _update_config_for_components(
@@ -1712,6 +1749,82 @@ def _load_gguf_model_for_probe(
     return model
 
 
+class _TernaryEmbeddingW2(nn.Module):
+    """Compact W2A16 ternary embedding with optional inverse block-Hadamard + sign un-folding."""
+
+    def __init__(
+        self,
+        weight_packed: torch.Tensor,
+        weight_scale: torch.Tensor,
+        group_size: int = 128,
+        hadamard_block_size: int = 1024,
+        signs: torch.Tensor | None = None,
+    ) -> None:
+        super().__init__()
+        self.register_buffer("weight_packed", weight_packed, persistent=False)
+        self.register_buffer("weight_scale", weight_scale, persistent=False)
+        self.group_size = int(group_size)
+        self.hadamard_block_size = int(hadamard_block_size)
+        if signs is not None:
+            self.register_buffer("signs", signs.to(dtype=weight_scale.dtype), persistent=False)
+        else:
+            self.signs = None
+
+    def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
+        from warp_quant.vllm_plugin import fast_block_hadamard, unpack_dequant_uint2b2
+
+        w_p = self.weight_packed[input_ids]
+        w_s = self.weight_scale[input_ids]
+        out = unpack_dequant_uint2b2(w_p, w_s, group_size=self.group_size, out_dtype=w_s.dtype)
+        if self.hadamard_block_size > 1:
+            out = fast_block_hadamard(out, self.hadamard_block_size)
+        if self.signs is not None:
+            out = out * self.signs
+        return out
+
+
+def _attach_ternary_embed_w2(model: nn.Module, path: Path, embed_w2_cfg: dict, device: str) -> None:
+    """Replace `embed_tokens` with `_TernaryEmbeddingW2` loaded from checkpoint safetensors."""
+    from safetensors import safe_open
+
+    ckpt_root = path.resolve()
+    index_path = ckpt_root / "model.safetensors.index.json"
+    prefix = "model.language_model.embed_tokens"
+    p_key, s_key = f"{prefix}.weight_packed", f"{prefix}.weight_scale"
+    if index_path.exists():
+        wmap = json.loads(index_path.read_text()).get("weight_map", {})
+        if not isinstance(wmap, dict):
+            raise ValueError(f"Malformed weight_map in {index_path}")
+        if p_key not in wmap:
+            prefix = "model.embed_tokens"
+            p_key, s_key = f"{prefix}.weight_packed", f"{prefix}.weight_scale"
+        if p_key not in wmap or s_key not in wmap:
+            raise ValueError(f"Missing ternary embed tensors ({p_key}, {s_key}) in {index_path}")
+        shard_p = (ckpt_root / str(wmap[p_key])).resolve()
+        shard_s = (ckpt_root / str(wmap[s_key])).resolve()
+        if not shard_p.is_relative_to(ckpt_root) or not shard_s.is_relative_to(ckpt_root):
+            raise ValueError(f"Shard path escapes checkpoint directory: {ckpt_root}")
+    else:
+        shard_p = shard_s = ckpt_root / "model.safetensors"
+
+    with safe_open(str(shard_p), framework="pt", device=device) as fp:
+        w_packed = fp.get_tensor(p_key)
+    with safe_open(str(shard_s), framework="pt", device=device) as fs:
+        w_scale = fs.get_tensor(s_key)
+
+    signs_raw = embed_w2_cfg.get("signs")
+    signs = torch.tensor(signs_raw, device=device, dtype=w_scale.dtype) if signs_raw is not None else None
+    emb_mod = _TernaryEmbeddingW2(
+        w_packed,
+        w_scale,
+        group_size=int(embed_w2_cfg.get("group_size", 128)),
+        hadamard_block_size=int(embed_w2_cfg.get("hadamard_block_size", 1024)),
+        signs=signs,
+    )
+    lang = getattr(getattr(model, "model", model), "language_model", getattr(model, "model", model))
+    lang.embed_tokens = emb_mod
+
+
 def load_quant_model_with_transforms(
     path: str | Path,
     device: str = "cuda:0",
@@ -1735,12 +1848,21 @@ def load_quant_model_with_transforms(
     if cls.__name__ == "Qwen3_5MoeForConditionalGeneration":
         model = _load_moe_quant_model_direct(path, device)
     else:
-        model = cls.from_pretrained(str(path), dtype=torch.bfloat16, device_map={"": device})
+        model = cls.from_pretrained(
+            str(path),
+            dtype=torch.bfloat16,
+            device_map={"": device},
+            **_from_pretrained_kwargs(path),
+        )
         model.eval()
         if hasattr(model, "hf_quantizer") and hasattr(model.hf_quantizer, "compressor"):
             model.hf_quantizer.compressor.decompress_model(model)
 
     _apply_rco_code_offsets(model, path)
+
+    embed_w2_cfg = raw_cfg.get("quantization_config", {}).get("warp_quant_embed_w2")
+    if isinstance(embed_w2_cfg, dict):
+        _attach_ternary_embed_w2(model, path, embed_w2_cfg, device)
 
     tcfg_dict = raw_cfg.get("quantization_config", {}).get("transform_config")
     if tcfg_dict and tcfg_dict.get("config_groups"):
@@ -1759,6 +1881,36 @@ def load_quant_model_with_transforms(
                 )
         if online_groups:
             apply_transform_config(model, TransformConfig(config_groups=online_groups))
+            input_signs = raw_cfg.get("quantization_config", {}).get("warp_quant_input_signs")
+            if isinstance(input_signs, dict) and input_signs:
+                from compressed_tensors.utils import match_named_modules
+
+                for sname, svals in input_signs.items():
+                    scheme = online_groups.get(sname)
+                    if scheme is None:
+                        continue
+                    s_cpu = torch.tensor(svals, dtype=torch.float32)
+                    cache: dict[tuple[torch.device, torch.dtype], torch.Tensor] = {}
+
+                    def _make_sign_hook(
+                        _s_cpu: torch.Tensor = s_cpu,
+                        _cache: dict[tuple[torch.device, torch.dtype], torch.Tensor] = cache,
+                    ):
+                        def _hook(_mod: nn.Module, inputs: tuple[torch.Tensor, ...]):
+                            x = inputs[0]
+                            key = (x.device, x.dtype)
+                            s_dev = _cache.get(key)
+                            if s_dev is None:
+                                s_dev = _s_cpu.to(device=x.device, dtype=x.dtype)
+                                _cache[key] = s_dev
+                            return (x * s_dev, *inputs[1:])
+
+                        return _hook
+
+                    hook_fn = _make_sign_hook()
+                    for apply_arg in scheme.apply:
+                        for _, mod in match_named_modules(model, apply_arg.targets, apply_arg.ignore):
+                            mod.register_forward_pre_hook(hook_fn, prepend=True)
             if cls.__name__ == "Qwen3_5MoeForConditionalGeneration" and "v" in online_groups:
                 had_dim = online_groups["v"].head_dim
                 v_targets = " ".join(t for a in online_groups["v"].apply for t in a.targets)
@@ -1780,8 +1932,30 @@ def fuse_quant_model_for_generation(model: nn.Module) -> int:
     for name, mod in model.named_modules():
         if isinstance(mod, nn.Linear):
             if hasattr(mod, "_forward_pre_hooks") and len(mod._forward_pre_hooks) > 0:
-                head_dim = 16 if "visual.blocks." in name and name.endswith("mlp.linear_fc2") else 64
-                mod.weight.data = _hadamard_rotate_weight(mod.weight.data, head_dim).to(mod.weight.dtype)
+                v_in = getattr(mod, "v_input", None)
+                if v_in is not None and getattr(v_in, "perm", None) is not None:
+                    in_f = mod.in_features
+                    w_f = mod.weight.float()
+                    fused = torch.empty_like(w_f)
+                    chunk = 512
+                    for start in range(0, in_f, chunk):
+                        end = min(start + chunk, in_f)
+                        basis = torch.zeros(
+                            (end - start, in_f), device=mod.weight.device, dtype=mod.weight.dtype
+                        )
+                        basis[
+                            torch.arange(end - start, device=mod.weight.device),
+                            torch.arange(start, end, device=mod.weight.device),
+                        ] = 1.0
+                        rot_chunk = v_in(basis).float()
+                        fused[:, start:end] = w_f @ rot_chunk.T
+                    mod.weight.data = fused.to(mod.weight.dtype)
+                else:
+                    if v_in is not None and hasattr(v_in, "weight") and v_in.weight.ndim == 2:
+                        head_dim = int(v_in.weight.shape[0])
+                    else:
+                        head_dim = 16 if "visual.blocks." in name and name.endswith("mlp.linear_fc2") else 64
+                    mod.weight.data = _hadamard_rotate_weight(mod.weight.data, head_dim).to(mod.weight.dtype)
                 mod._forward_pre_hooks.clear()
                 fused_count += 1
             if "forward" in mod.__dict__:
@@ -2408,11 +2582,9 @@ def run_probe(args: argparse.Namespace) -> None:
     from warp_quant.rco.hidden_teacher import capture_teacher_hidden_states
 
     quant_arg = args.quant
-    quant_dirs = (
-        [Path(quant_arg).resolve()]
-        if isinstance(quant_arg, str | Path)
-        else [Path(q).resolve() for q in quant_arg]
-    )
+    raw_quant_paths = [Path(quant_arg)] if isinstance(quant_arg, str | Path) else [Path(q) for q in quant_arg]
+    quant_names = [p.name for p in raw_quant_paths]
+    quant_dirs = [p.resolve() for p in raw_quant_paths]
     if len(quant_dirs) > 1 and args.output_json and not getattr(args, "output_dir", None):
         raise ValueError(
             "Pass --output-dir instead of --output-json when probing multiple --quant checkpoints"
@@ -2450,19 +2622,20 @@ def run_probe(args: argparse.Namespace) -> None:
     if cls_name.startswith("Qwen4Exp") or cls_name == "Qwen3_5MoeForConditionalGeneration":
         from warp_quant.streaming_moe import run_probe_qwen4_exp
 
-        for qd in quant_dirs:
+        for q_name, qd in zip(quant_names, quant_dirs, strict=True):
             sub_args = copy.copy(args)
             sub_args.quant = str(qd)
             if getattr(args, "output_dir", None):
                 out_d = Path(args.output_dir)
                 out_d.mkdir(parents=True, exist_ok=True)
-                sub_args.output_json = str(out_d / f"probe_{qd.name}.json")
+                sub_args.output_json = str(out_d / f"probe_{q_name}.json")
             run_probe_qwen4_exp(sub_args)
         return
 
-    processor = AutoProcessor.from_pretrained(str(base_dir))
+    base_fp_kwargs = _from_pretrained_kwargs(base_dir)
+    processor = AutoProcessor.from_pretrained(str(base_dir), **base_fp_kwargs)
     base_model = model_class(str(base_dir)).from_pretrained(
-        str(base_dir), dtype=torch.bfloat16, device_map={"": 0}
+        str(base_dir), dtype=torch.bfloat16, device_map={"": 0}, **base_fp_kwargs
     )
     base_model.eval()
     torch.cuda.empty_cache()
@@ -2516,12 +2689,13 @@ def run_probe(args: argparse.Namespace) -> None:
             lm_head_mod.to("cuda:0")
         torch.cuda.empty_cache()
 
-    for quant_dir in quant_dirs:
+    for quant_name, quant_dir in zip(quant_names, quant_dirs, strict=True):
         log_event(
             "ROT_PROBE_START",
             model=args.model,
             base=str(base_dir),
             quant=str(quant_dir),
+            quant_name=quant_name,
             eval_sets=args.eval_sets,
             eval_mtp=args.eval_mtp,
         )
@@ -2575,12 +2749,12 @@ def run_probe(args: argparse.Namespace) -> None:
                     "domains": domains_summary,
                 }
                 results[eval_path.stem] = summary
-                log_event("ROT_PROBE_SET", quant=quant_dir.name, **summary)
+                log_event("ROT_PROBE_SET", quant=quant_name, **summary)
                 print(json.dumps(summary, indent=2))
 
                 if args.dump_rows_dir:
                     base_dump = Path(args.dump_rows_dir)
-                    dump_dir = base_dump / quant_dir.name if len(quant_dirs) > 1 else base_dump
+                    dump_dir = base_dump / quant_name if len(quant_dirs) > 1 else base_dump
                     dump_dir.mkdir(parents=True, exist_ok=True)
                     out_rows = dump_dir / f"{eval_path.stem}_rows.jsonl"
                     with out_rows.open("w") as f:
@@ -2648,7 +2822,7 @@ def run_probe(args: argparse.Namespace) -> None:
             if getattr(args, "output_dir", None):
                 out_d = Path(args.output_dir)
                 out_d.mkdir(parents=True, exist_ok=True)
-                (out_d / f"probe_{quant_dir.name}.json").write_text(json.dumps(results, indent=2) + "\n")
+                (out_d / f"probe_{quant_name}.json").write_text(json.dumps(results, indent=2) + "\n")
             elif args.output_json:
                 out_p = Path(args.output_json)
                 out_p.parent.mkdir(parents=True, exist_ok=True)

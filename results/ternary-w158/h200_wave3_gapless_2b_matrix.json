@@ -1,0 +1,206 @@
+{
+  "w3_gapless_g128_h512_lr15e4": {
+    "tag": "w3_gapless_g128_h512_lr15e4",
+    "config": {
+      "tag": "w3_gapless_g128_h512_lr15e4",
+      "gpu": 0,
+      "bank_dir": "out/bank_catq_w158_g128_h512",
+      "group_size": 128,
+      "latent_lr": 0.0015,
+      "scale_lr": 0.005,
+      "max_steps": 1500,
+      "warmup_freeze": 40,
+      "tail_freeze": 220,
+      "seed": 101
+    },
+    "init_val_kl": 1.525422066450119,
+    "best_val_kl": 0.6292499899864197,
+    "best_step": 1500,
+    "init_ternary_stats": {
+      "zero_density": 0.4593140451915403,
+      "flip_rate": 0.0,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.45143734643218714,
+      "flip_rate": 0.02605020671809485,
+      "mean_alpha": 0.9856813549084036
+    },
+    "probe_v4_wkl": 0.689722,
+    "probe_v4_mkl": 0.578131,
+    "probe_v4_ppl": 4.4822,
+    "probe_guard_wkl": 1.430339,
+    "probe_guard_mkl": 1.096448,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 2.091387,
+      "belebele_deu_Latn": 1.388202,
+      "belebele_fra_Latn": 1.128434,
+      "belebele_hin_Deva": 1.923727,
+      "belebele_ita_Latn": 1.192689,
+      "belebele_jpn_Jpan": 1.430634,
+      "belebele_rus_Cyrl": 1.491258,
+      "belebele_spa_Latn": 1.211493,
+      "belebele_zho_Hans": 1.139192,
+      "chat": 0.697884,
+      "conversational_agent": 0.551324,
+      "instruction_following": 0.585143,
+      "math": 0.373106,
+      "science": 0.515445,
+      "swe": 0.877734,
+      "terminal_agent": 0.647676
+    }
+  },
+  "w3_gapless_g128_h512_lr35e4": {
+    "tag": "w3_gapless_g128_h512_lr35e4",
+    "config": {
+      "tag": "w3_gapless_g128_h512_lr35e4",
+      "gpu": 1,
+      "bank_dir": "out/bank_catq_w158_g128_h512",
+      "group_size": 128,
+      "latent_lr": 0.0035,
+      "scale_lr": 0.005,
+      "max_steps": 1500,
+      "warmup_freeze": 40,
+      "tail_freeze": 240,
+      "seed": 102
+    },
+    "init_val_kl": 1.525422066450119,
+    "best_val_kl": 0.6017075628042221,
+    "best_step": 1500,
+    "init_ternary_stats": {
+      "zero_density": 0.4593140451915403,
+      "flip_rate": 0.0,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.45053647709184463,
+      "flip_rate": 0.035860639828789856,
+      "mean_alpha": 0.9927126320950482
+    },
+    "probe_v4_wkl": 0.600858,
+    "probe_v4_mkl": 0.527498,
+    "probe_v4_ppl": 4.4379,
+    "probe_guard_wkl": 1.042382,
+    "probe_guard_mkl": 0.860245,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 1.37909,
+      "belebele_deu_Latn": 1.061695,
+      "belebele_fra_Latn": 0.821526,
+      "belebele_hin_Deva": 1.565236,
+      "belebele_ita_Latn": 0.98214,
+      "belebele_jpn_Jpan": 1.221256,
+      "belebele_rus_Cyrl": 1.020954,
+      "belebele_spa_Latn": 0.78566,
+      "belebele_zho_Hans": 0.767652,
+      "chat": 0.62811,
+      "conversational_agent": 0.508904,
+      "instruction_following": 0.500751,
+      "math": 0.344433,
+      "science": 0.479304,
+      "swe": 0.866418,
+      "terminal_agent": 0.622827
+    }
+  },
+  "w3_gapless_g128_h512_lr60e4": {
+    "tag": "w3_gapless_g128_h512_lr60e4",
+    "config": {
+      "tag": "w3_gapless_g128_h512_lr60e4",
+      "gpu": 2,
+      "bank_dir": "out/bank_catq_w158_g128_h512",
+      "group_size": 128,
+      "latent_lr": 0.006,
+      "scale_lr": 0.006,
+      "max_steps": 1500,
+      "warmup_freeze": 40,
+      "tail_freeze": 260,
+      "seed": 103
+    },
+    "init_val_kl": 1.525422066450119,
+    "best_val_kl": 0.6303849220275879,
+    "best_step": 1500,
+    "init_ternary_stats": {
+      "zero_density": 0.4593140451915403,
+      "flip_rate": 0.0,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.448696872874502,
+      "flip_rate": 0.05796375405897788,
+      "mean_alpha": 1.000301492004584
+    },
+    "probe_v4_wkl": 0.692907,
+    "probe_v4_mkl": 0.575691,
+    "probe_v4_ppl": 4.4504,
+    "probe_guard_wkl": 1.444948,
+    "probe_guard_mkl": 1.096228,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 2.08437,
+      "belebele_deu_Latn": 1.376798,
+      "belebele_fra_Latn": 1.063011,
+      "belebele_hin_Deva": 1.906121,
+      "belebele_ita_Latn": 1.247352,
+      "belebele_jpn_Jpan": 1.672535,
+      "belebele_rus_Cyrl": 1.480476,
+      "belebele_spa_Latn": 1.176004,
+      "belebele_zho_Hans": 1.154315,
+      "chat": 0.697923,
+      "conversational_agent": 0.550707,
+      "instruction_following": 0.596094,
+      "math": 0.368963,
+      "science": 0.535187,
+      "swe": 0.85207,
+      "terminal_agent": 0.628232
+    }
+  },
+  "w3_gapless_g64_h512_lr35e4": {
+    "tag": "w3_gapless_g64_h512_lr35e4",
+    "config": {
+      "tag": "w3_gapless_g64_h512_lr35e4",
+      "gpu": 3,
+      "bank_dir": "out/bank_catq_w158_g64_h512",
+      "group_size": 64,
+      "latent_lr": 0.0035,
+      "scale_lr": 0.005,
+      "max_steps": 1500,
+      "warmup_freeze": 40,
+      "tail_freeze": 240,
+      "seed": 104
+    },
+    "init_val_kl": 1.533992737531662,
+    "best_val_kl": 0.603246733546257,
+    "best_step": 1500,
+    "init_ternary_stats": {
+      "zero_density": 0.45875555732563733,
+      "flip_rate": 0.0,
+      "mean_alpha": 1.0
+    },
+    "final_ternary_stats": {
+      "zero_density": 0.44915230339820233,
+      "flip_rate": 0.034132509785690074,
+      "mean_alpha": 0.9954051749968748
+    },
+    "probe_v4_wkl": 0.649411,
+    "probe_v4_mkl": 0.551478,
+    "probe_v4_ppl": 4.4032,
+    "probe_guard_wkl": 1.242117,
+    "probe_guard_mkl": 0.985346,
+    "probe_v4_domains": {
+      "belebele_arb_Arab": 1.803179,
+      "belebele_deu_Latn": 1.184953,
+      "belebele_fra_Latn": 0.981617,
+      "belebele_hin_Deva": 1.770241,
+      "belebele_ita_Latn": 1.162528,
+      "belebele_jpn_Jpan": 1.326084,
+      "belebele_rus_Cyrl": 1.276389,
+      "belebele_spa_Latn": 1.013809,
+      "belebele_zho_Hans": 0.948277,
+      "chat": 0.667106,
+      "conversational_agent": 0.533954,
+      "instruction_following": 0.554736,
+      "math": 0.356004,
+      "science": 0.500583,
+      "swe": 0.847475,
+      "terminal_agent": 0.618425
+    }
+  }
+}

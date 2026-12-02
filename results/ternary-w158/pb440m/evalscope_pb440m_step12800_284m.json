@@ -1,0 +1,42 @@
+{
+  "model": "out/phase3/ckpt_pb440m_step12800_284m",
+  "thinking": false,
+  "limit": 100,
+  "max_tokens": 1024,
+  "eval_elapsed_s": 3103.4,
+  "summary": {
+    "ifeval": {
+      "score": 0.39,
+      "metrics": {
+        "prompt_level_strict:mean": 0.39,
+        "prompt_level_strict:mean::default": 0.39,
+        "inst_level_strict:weighted_mean": 0.5092,
+        "inst_level_strict:weighted_mean::default": 0.5092,
+        "prompt_level_loose:mean": 0.39,
+        "prompt_level_loose:mean::default": 0.39,
+        "inst_level_loose:weighted_mean": 0.5092,
+        "inst_level_loose:weighted_mean::default": 0.5092
+      }
+    },
+    "math_500": {
+      "score": 0.1805,
+      "metrics": {
+        "accuracy:mean": 0.1805,
+        "accuracy:mean::Level 1": 0.5581,
+        "accuracy:mean::Level 2": 0.3111,
+        "accuracy:mean::Level 3": 0.18,
+        "accuracy:mean::Level 4": 0.06,
+        "accuracy:mean::Level 5": 0.0202
+      }
+    },
+    "humaneval_plus": {
+      "score": 0.34,
+      "metrics": {
+        "accuracy:mean": 0.34,
+        "accuracy:mean::default": 0.34,
+        "accuracy:pass_at_k[k=1]": 0.34,
+        "accuracy:pass_at_k[k=1]::default": 0.34
+      }
+    }
+  }
+}

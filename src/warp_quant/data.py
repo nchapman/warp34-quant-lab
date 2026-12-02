@@ -144,6 +144,13 @@ def normalize_messages(conversation: list[dict[str, Any]]) -> list[dict[str, Any
     messages = []
     for message in conversation:
         msg: dict[str, Any] = {"role": message["role"], "content": message.get("content") or ""}
+        rc = message.get("reasoning_content")
+        if isinstance(rc, str) and rc:
+            msg["reasoning_content"] = rc
+        if message.get("name"):
+            msg["name"] = str(message["name"])
+        if message.get("tool_call_id"):
+            msg["tool_call_id"] = str(message["tool_call_id"])
         if message.get("tool_calls"):
             tool_calls = []
             for call in message["tool_calls"]:
@@ -162,14 +169,93 @@ def normalize_messages(conversation: list[dict[str, Any]]) -> list[dict[str, Any
     return messages
 
 
-def load_jsonl_calib(path: str | Path, num_samples: int) -> list[list[dict[str, Any]]]:
-    rows = []
+def render_conversation(
+    processor: Any,
+    conversation: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    thinking_mode: str | None = None,
+    reasoning_effort: str | None = None,
+) -> str:
+    """Render a conversation cleanly across both Qwen3.5/3.6 (inline `<think>`) and Qwen3.8 (`reasoning_content`) templates."""
+    tmpl_host = (
+        processor if getattr(processor, "chat_template", None) else getattr(processor, "tokenizer", processor)
+    )
+    chat_template = str(getattr(tmpl_host, "chat_template", "") or "")
+    supports_rc = "reasoning_content" in chat_template
+
+    prepared: list[dict[str, Any]] = []
+    for msg in normalize_messages(conversation):
+        m = dict(msg)
+        if m["role"] == "assistant":
+            rc = str(m.get("reasoning_content") or "").strip()
+            content = str(m.get("content") or "")
+            if supports_rc:
+                if not rc and content.startswith("<think>") and "</think>" in content:
+                    tp, fp = content.split("</think>", 1)
+                    rc = tp.replace("<think>", "", 1).strip()
+                    content = fp.lstrip("\n")
+                m["content"] = content
+                if rc:
+                    m["reasoning_content"] = rc
+                else:
+                    m.pop("reasoning_content", None)
+            else:
+                m.pop("reasoning_content", None)
+                if rc and not content.startswith("<think>"):
+                    m["content"] = (
+                        f"<think>\n{rc}\n</think>\n\n{content}" if content else f"<think>\n{rc}\n</think>"
+                    )
+        prepared.append(m)
+
+    kwargs: dict[str, Any] = {"tokenize": False}
+    if tools:
+        kwargs["tools"] = tools
+    if thinking_mode == "off" and "enable_thinking" in chat_template:
+        kwargs["enable_thinking"] = False
+    elif reasoning_effort in ("low", "medium", "xhigh") and "reasoning_effort" in chat_template:
+        kwargs["reasoning_effort"] = reasoning_effort
+
+    return str(tmpl_host.apply_chat_template(prepared, **kwargs))
+
+
+def load_jsonl_calib_records(path: str | Path, num_samples: int) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    skipped_bad = 0
     with Path(path).open(encoding="utf-8") as f:
-        for line in f:
-            r = json.loads(line)
+        for line_no, line in enumerate(f, start=1):
+            if not line.strip():
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError as exc:
+                skipped_bad += 1
+                print(
+                    f"[warp-quant] WARNING: skipping malformed JSONL line {line_no} in {path}: {exc}",
+                    flush=True,
+                )
+                continue
+            if not isinstance(r, dict):
+                skipped_bad += 1
+                continue
             msgs = r.get("messages") or r.get("conversations")
-            rows.append(normalize_messages(msgs))
-    return rows[:num_samples]
+            if not msgs:
+                continue
+            rec: dict[str, Any] = {"messages": normalize_messages(msgs)}
+            if r.get("tools"):
+                rec["tools"] = r["tools"]
+            if r.get("thinking_mode"):
+                rec["thinking_mode"] = str(r["thinking_mode"])
+            if r.get("reasoning_effort"):
+                rec["reasoning_effort"] = str(r["reasoning_effort"])
+            records.append(rec)
+            if len(records) >= num_samples:
+                break
+    return records
+
+
+def load_jsonl_calib(path: str | Path, num_samples: int) -> list[list[dict[str, Any]]]:
+    return [rec["messages"] for rec in load_jsonl_calib_records(path, num_samples)]
 
 
 def get_calibration_dataset(
@@ -182,11 +268,20 @@ def get_calibration_dataset(
 ) -> Dataset:
     tokenizer = processor.tokenizer
     path = Path(calib)
-    conversations = load_jsonl_calib(path, num_samples)
+    records = load_jsonl_calib_records(path, num_samples)
+
+    ds = Dataset.from_list([{"_rec_idx": i} for i in range(len(records))])
 
     def tokenize(sample: dict[str, Any], index: int) -> dict[str, Any]:
+        rec = records[sample["_rec_idx"]]
         try:
-            text = processor.apply_chat_template(normalize_messages(sample["messages"]), tokenize=False)
+            text = render_conversation(
+                processor,
+                rec["messages"],
+                tools=rec.get("tools"),
+                thinking_mode=rec.get("thinking_mode"),
+                reasoning_effort=rec.get("reasoning_effort"),
+            )
         except Exception:
             return {"input_ids": [], "attention_mask": []}
         if window == "random":
@@ -207,7 +302,6 @@ def get_calibration_dataset(
             add_special_tokens=False,
         )
 
-    ds = Dataset.from_list([{"messages": m} for m in conversations])
     ds = ds.map(tokenize, with_indices=True, remove_columns=ds.column_names)
     ds = ds.filter(lambda x: len(x["input_ids"]) > 0)
     return ds

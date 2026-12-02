@@ -16,6 +16,7 @@ build/
 # Untracked run logs, generated vision image fixtures, and local model checkpoints
 /runs/
 /out/
+/outputs/
 /data/vision-calib-v2/
 /data/vision-probe-v2/
 /data/vision-guard-v2/

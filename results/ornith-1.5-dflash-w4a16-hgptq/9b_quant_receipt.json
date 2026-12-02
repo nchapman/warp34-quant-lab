@@ -1,0 +1,12 @@
+{
+  "draft_src": "/home/nchapman/.cache/huggingface/hub/models--ornith-ai--Ornith-1.5-9B-DFlash/snapshots/21be3446a606afa67e20c33e68ca37396499248f",
+  "target_src": "/home/nchapman/.cache/huggingface/hub/models--ornith-ai--Ornith-1.5-9B/snapshots/489cb97981b8654bcfcf30ce1f94ed1b62e07b53",
+  "output_dir": "out/Ornith-1.5-9B-DFlash-W4A16-HGPTQ",
+  "packed_modules": 43,
+  "w4_modules": 42,
+  "fc_w8": true,
+  "group_size": 64,
+  "hadamard_block_size": 64,
+  "total_bytes": 753520304,
+  "total_gib": 0.7018
+}

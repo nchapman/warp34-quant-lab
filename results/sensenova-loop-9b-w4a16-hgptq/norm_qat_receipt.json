@@ -1,0 +1,10 @@
+{
+  "init_val_kl": 0.078189,
+  "best_val_kl": 0.070586,
+  "delta_pct": -9.72,
+  "applied": true,
+  "updated_tensors": 297,
+  "train_samples": 480,
+  "val_samples": 32,
+  "elapsed_s": 2480.7
+}

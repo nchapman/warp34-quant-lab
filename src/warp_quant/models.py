@@ -93,6 +93,23 @@ MODELS: dict[str, dict[str, Any]] = {
         "mtp_num_hidden_layers": 1,
         "quant_repo": "nchapman/Qwen3.5-9B-W4A16-HGPTQ",
     },
+    "sensenova-loop-9b": {
+        "hub": "sensenova/SenseNova-Loop-9B",
+        "generation": "loop",
+        "arch": "sensenova_loop",
+        "num_hidden_layers": 32,
+        "hidden_size": 4096,
+        "num_attention_heads": 16,
+        "num_key_value_heads": 4,
+        "head_dim": 256,
+        "intermediate_size": 12288,
+        "vocab_size": 248320,
+        "mask_token_id": 248044,
+        "vision_tower": True,
+        "mtp_num_hidden_layers": 1,
+        "trust_remote_code": True,
+        "quant_repo": "nchapman/SenseNova-Loop-9B-W4A16-HGPTQ",
+    },
     "27b": {
         "hub": "Qwen/Qwen3.8-27B",
         "generation": "3.8",
@@ -768,8 +785,37 @@ def quant_recipe(info: dict[str, Any] | None) -> dict[str, Any]:
     return recipe
 
 
+def _read_raw_config_dict(hub_id: str) -> dict[str, Any]:
+    import json
+    from pathlib import Path
+
+    p = Path(hub_id)
+    if p.is_dir() and (p / "config.json").is_file():
+        return json.loads((p / "config.json").read_text())
+    try:
+        from huggingface_hub import hf_hub_download
+
+        cfg_file = hf_hub_download(hub_id, "config.json")
+        return json.loads(Path(cfg_file).read_text())
+    except Exception:
+        return {}
+
+
+def needs_trust_remote_code(hub_id: str) -> bool:
+    """Return True when the checkpoint requires custom remote modeling code (e.g. sensenova_loop)."""
+    raw = _read_raw_config_dict(hub_id)
+    if raw.get("model_type") == "sensenova_loop":
+        return True
+    return False
+
+
 def model_class(hub_id: str):
     from transformers import AutoConfig
+
+    if needs_trust_remote_code(hub_id):
+        from transformers import AutoModelForImageTextToText
+
+        return AutoModelForImageTextToText
 
     cfg = AutoConfig.from_pretrained(hub_id)
     model_type = cfg.model_type

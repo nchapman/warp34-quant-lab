@@ -377,6 +377,29 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--timeout", type=int, default=60000)
     e.add_argument("--stream", action=argparse.BooleanOptionalAction, default=True)
 
+    from warp_quant.ternary.ayot import add_ayot_subparser
+    from warp_quant.ternary.import_bonsai import add_import_bonsai_subparser
+    from warp_quant.ternary.runner import add_ternary_subparser
+
+    add_ternary_subparser(sub)
+    add_ayot_subparser(sub)
+    add_import_bonsai_subparser(sub)
+
+    df = sub.add_parser(
+        "quantize-dflash2",
+        help="Quantize a DFlash2 speculative draft model (W4A16-HGPTQ + W8_g64 fc) using target hidden states",
+    )
+    df.add_argument("--draft-model", required=True, help="HF repo or local path to DFlash2 BF16 checkpoint")
+    df.add_argument("--target-model", required=True, help="Model key, HF repo, or local path to target model")
+    df.add_argument("--output-dir", required=True, help="Output directory for quantized DFlash2 checkpoint")
+    df.add_argument("--calib", default="data/calib-cascade-qwenfinals.jsonl")
+    df.add_argument("--num-samples", type=int, default=128)
+    df.add_argument("--max-seq-length", type=int, default=1024)
+    df.add_argument("--group-size", type=int, default=64)
+    df.add_argument("--hadamard-block-size", type=int, default=64)
+    df.add_argument("--dampening-frac", type=float, default=0.01)
+    df.add_argument("--keep-fc-bf16", action="store_true", help="Keep fc.weight in BF16 instead of W8_g64")
+
     return parser
 
 
@@ -406,6 +429,22 @@ def main(argv: list[str] | None = None) -> None:
             from warp_quant.evalscope_runner import run_evalscope_cli
 
             run_evalscope_cli(args)
+        elif args.cmd == "ternary":
+            from warp_quant.ternary.runner import run_ternary_cli
+
+            run_ternary_cli(args)
+        elif args.cmd == "ayot":
+            from warp_quant.ternary.ayot import run_ayot_cli
+
+            run_ayot_cli(args)
+        elif args.cmd == "import-bonsai":
+            from warp_quant.ternary.import_bonsai import run_import_bonsai
+
+            run_import_bonsai(args)
+        elif args.cmd == "quantize-dflash2":
+            from warp_quant.dflash2 import run_quantize_dflash2
+
+            run_quantize_dflash2(args)
     except BaseException as exc:
         run_fail(error=str(exc))
         raise

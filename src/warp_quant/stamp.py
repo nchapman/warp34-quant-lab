@@ -247,7 +247,7 @@ def stamp_vllm_autoload(save_dir: str | Path) -> None:
                 cfg["text_config"]["ple_quantization"] = dict(ple_qcfg)
 
         model_type = cfg.get("model_type")
-        if model_type != "qwen4_exp":
+        if model_type not in ("qwen4_exp", "sensenova_loop"):
             am = dict(cfg.get("auto_map") or {})
             am["AutoConfig"] = "vllm_warp_quant.WarpQuantConfig"
             cfg["auto_map"] = am

@@ -1,0 +1,47 @@
+{
+  "model": "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit",
+  "base_model": "Qwen/Qwen3.5-9B",
+  "hadamard_block_size": 4096,
+  "group_size": 128,
+  "quantized_embed_and_lm_head": true,
+  "trunk_200_matrices": {
+    "matrices": 200,
+    "weights": 6912212992,
+    "zero_density": 0.327475,
+    "bytes_with_g128_scales": {
+      "flat_2bit": 1836056576,
+      "five_trit": 1512046592,
+      "bitcos": 1558811880,
+      "tile_bitcos": 1573155992
+    },
+    "effective_bpw_with_g128_scales": {
+      "flat_2bit": 2.125,
+      "five_trit": 1.75,
+      "bitcos": 1.8041,
+      "tile_bitcos": 1.8207
+    }
+  },
+  "embed_and_lm_head": {
+    "lm_head": {
+      "shape": [
+        248320,
+        4096
+      ],
+      "zero_density": 0.327835,
+      "shannon_entropy_bpw": 1.584862,
+      "tile_bitcos_bytes": 231440228,
+      "five_trit_bytes": 222494720
+    },
+    "model.embed_tokens": {
+      "shape": [
+        248320,
+        4096
+      ],
+      "zero_density": 0.327986,
+      "shannon_entropy_bpw": 1.582847,
+      "tile_bitcos_bytes": 231420496,
+      "five_trit_bytes": 222494720
+    }
+  },
+  "elapsed_s": 99.97
+}

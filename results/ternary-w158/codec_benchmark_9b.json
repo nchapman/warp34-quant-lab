@@ -1,0 +1,24 @@
+{
+  "checkpoint": "out/ternary-9b/catq_w158_g128_h64_cascade_rco/checkpoints/all_low",
+  "verified_matrices": 200,
+  "verified_weights": 6912212992,
+  "overall_zero_density": 0.460499,
+  "max_abs_roundtrip_error": {
+    "five_trit": 0,
+    "bitcos": 0,
+    "tile_bitcos": 0
+  },
+  "total_bytes_with_bf16_g128_scales": {
+    "flat_2bit": 1836056576,
+    "five_trit": 1512046592,
+    "bitcos": 1443875752,
+    "tile_bitcos": 1458214008
+  },
+  "effective_bpw_with_bf16_g128_scales": {
+    "flat_2bit": 2.125,
+    "five_trit": 1.75,
+    "bitcos": 1.6711,
+    "tile_bitcos": 1.6877
+  },
+  "elapsed_s": 602.57
+}

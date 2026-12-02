@@ -339,6 +339,7 @@ def assemble_rco_checkpoint(
     mtp_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     vision_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     lm_head_packed: dict[str, torch.Tensor] | None = None,
+    code_overrides: dict[str, torch.Tensor] | None = None,
     scale_overrides: dict[str, torch.Tensor] | None = None,
     bf16_overrides: dict[str, torch.Tensor] | None = None,
     quantize_mtp_rtn: bool = False,
@@ -371,6 +372,7 @@ def assemble_rco_checkpoint(
             mtp_packed=mtp_packed,
             vision_packed=vision_packed,
             lm_head_packed=lm_head_packed,
+            code_overrides=code_overrides,
             scale_overrides=scale_overrides,
             bf16_overrides=bf16_overrides,
             quantize_mtp_rtn=quantize_mtp_rtn,
@@ -395,6 +397,7 @@ def _assemble_rco_checkpoint_into(
     mtp_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     vision_packed: dict[str, dict[str, torch.Tensor]] | None = None,
     lm_head_packed: dict[str, torch.Tensor] | None = None,
+    code_overrides: dict[str, torch.Tensor] | None = None,
     scale_overrides: dict[str, torch.Tensor] | None = None,
     bf16_overrides: dict[str, torch.Tensor] | None = None,
     quantize_mtp_rtn: bool = False,
@@ -472,13 +475,18 @@ def _assemble_rco_checkpoint_into(
                             "code_offset": c_off,
                             "group_size": int(cand["group_size"]),
                         }
+                    codes_to_pack = (
+                        code_overrides[prefix]
+                        if (code_overrides is not None and prefix in code_overrides)
+                        else cand["codes"]
+                    )
                     scales_to_pack = (
                         scale_overrides[prefix]
                         if (scale_overrides is not None and prefix in scale_overrides)
                         else cand["scales"]
                     )
                     packed = pack_candidate(
-                        cand["codes"],
+                        codes_to_pack,
                         scales_to_pack,
                         int(cand["num_bits"]),
                     )
@@ -489,10 +497,11 @@ def _assemble_rco_checkpoint_into(
                         total_bytes += pt.numel() * pt.element_size()
                     packed_count += 1
                 else:
+                    orig_t = f.get_tensor(key)
                     t = (
-                        bf16_overrides[key].detach().cpu().to(f.get_tensor(key).dtype)
+                        bf16_overrides[key].detach().cpu().to(orig_t.dtype)
                         if (bf16_overrides is not None and key in bf16_overrides)
-                        else f.get_tensor(key)
+                        else orig_t
                     )
                     out_tensors[key] = t
                     new_weight_map[key] = shard_name
@@ -586,6 +595,9 @@ def _assemble_rco_checkpoint_into(
 
     option_counts = {opt["name"]: sum(1 for c in choices if int(c) == idx) for idx, opt in enumerate(options)}
     eligible_bytes = sum(int(manifest["costs"][g_idx][int(c)]) for g_idx, c in enumerate(choices))
+    from warp_quant.ternary.packing import summarize_ternary_allocation
+
+    tern_stats = summarize_ternary_allocation(manifest, candidates, choices)
     receipt = {
         "schema_version": 1,
         "allocation_name": allocation_name,
@@ -595,6 +607,11 @@ def _assemble_rco_checkpoint_into(
         "eligible_text_bytes": eligible_bytes,
         "total_safetensors_bytes": total_bytes,
     }
+    if tern_stats is not None:
+        runtime_dir = output_dir / "runtime"
+        runtime_dir.mkdir(parents=True, exist_ok=True)
+        (runtime_dir / "ternary_bitcos_stats.json").write_text(json.dumps(tern_stats, indent=2) + "\n")
+        receipt["ternary_summary"] = {k: v for k, v in tern_stats.items() if k != "matrices"}
     if code_offsets:
         receipt["code_offsets"] = code_offsets
     if w8_head_tensors:

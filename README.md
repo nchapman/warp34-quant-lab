@@ -150,7 +150,7 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 - **[Qwen Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-models-w4a16-hgptq-6b050569380158e23bc46085)** — core `0.8B`–`27B`, `35B-A3B`, and `Qwen3.8-Flash-Next` 4-bit checkpoints
 - **[Qwen Sub-3-Bit Models (W2.6A16-HGPTQ-RCO)](https://huggingface.co/collections/nchapman/qwen-sub-3-bit-models-w26a16-hgptq-rco-6b05056a986f3669623474ca)** — all 7 V2 strict `2/4/8`-bit RCO checkpoints
 - **[Qwen Fine-Tunes (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-fine-tunes-w4a16-hgptq-6b05056b6ec5bf4ecad11ac0)** — `Ornith-1.5`, `Apex-35B`, `Swift-1.5`, `Arete-27B`, `DaisyRose-27B`, `sabi-noema`
-- **[DFlash2 Drafters (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/dflash2-drafters-w4a16-hgptq-6b05056de9d3897cbc611241)** — 4-bit block-diffusion speculative drafters for `27B` and `Flash-Next`
+- **[DFlash2 Drafters (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/dflash2-drafters-w4a16-hgptq-6b05056de9d3897cbc611241)** — 4-bit block-diffusion speculative drafters for `27B`, `Flash-Next`, `SenseNova-Loop-9B`, and `Ornith-1.5` (`9B` / `35B-A3B`)
 - **[Decision Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/decision-models-w4a16-hgptq-6b05056dfe6ebb9a6d419809)** — all 8 `vllm-sr/d3*` and 4 `fastino/GLiDE-*` classifiers ([receipts](results/decision-w4a16-hgptq/))
 - **[LoRA Adapters](https://huggingface.co/collections/nchapman/lora-adapters-6b05056ffc921b5ab472443b)** — hot-swappable BF16 adapters for `warp34` and `vLLM`
 
@@ -172,6 +172,7 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 | `ornith-ai/Ornith-1.5-35B-A3B` | [`Ornith-1.5-35B-A3B-W4A16-HGPTQ`](https://huggingface.co/nchapman/Ornith-1.5-35B-A3B-W4A16-HGPTQ) ([report](results/ornith-15-35b-a3b-w4a16-hgptq/TECHNICAL.md)) | `18.78 GiB` | `10.8033 → 10.2627` (`-5.004%`) | `0.113922` | `0.228886` (`0.164721`) | `0.021504` (`91.44%`) | `0.030482` (`96.36%`) | `97.04%` |
 | `Apexintelligence-AI/Apex-35B-V1.0` | [`Apex-35B-V1.0-W4A16-HGPTQ`](https://huggingface.co/nchapman/Apex-35B-V1.0-W4A16-HGPTQ) ([report](results/apex-35b-v1-w4a16-hgptq/TECHNICAL.md)) | `18.78 GiB` | `5.1325 → 4.9373` (`-3.804%`) | `0.070100` | `0.062547` (`0.057495`) | `0.012086` (`95.06%`) | `0.016896` (`97.35%`) | `99.26%` |
 | `Qwen/Qwen3.8-Flash-Next` | [`Qwen3.8-Flash-Next-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen3.8-Flash-Next-W4A16-HGPTQ) ([report](results/qwen38-flash-next-w4a16-hgptq/TECHNICAL.md)) | `92.84 GiB` | `3.6085 → 3.5683` (`-1.114%`) | `0.042091` | `0.088441` (`0.067320`) | `0.018417` (`95.41%`) | `0.017124` (`97.35%`) | `99.26%` |
+| `sensenova/SenseNova-Loop-9B` | [`SenseNova-Loop-9B-W4A16-HGPTQ`](https://huggingface.co/nchapman/SenseNova-Loop-9B-W4A16-HGPTQ) ([receipts](results/sensenova-loop-9b-w4a16-hgptq/)) | `6.68 GiB` | `7.2575 → 6.0988` (`-15.966%`) | `0.122235` | `0.151130` (`0.111386`) | `0.024279` (`92.25%`) | `0.062126` (`98.34%`) | `97.04%` |
 
 ### Sub-3-Bit Mixed-Precision Checkpoints (`HGPTQ-RCO` V2: `w2_g128_sym` + `w4_g128` + `W8` Head)
 
@@ -192,6 +193,32 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 | `DFlash2` drafter (`Flash-Next`) | [`Qwen3.8-Flash-Next-DFlash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen3.8-Flash-Next-DFlash2-W4A16-HGPTQ) | `1.12 GiB → 0.52 GiB` (`2.17×`) | $\tau$: `2.760 → 2.752` (`99.7%`), `Recall@16`: `59.67% → 59.60%` | [report](results/dense-w4a16-hgptq/dflash2-flash-next-TECHNICAL.md) |
 | Image-gen (`Turbo`) | [`Qwen-Image-2.1-Turbo-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen-Image-2.1-Turbo-W4A16-HGPTQ) | `32.45 GiB → 9.82 GiB` (`3.31×`) | Velocity cos `0.9994` (`30.42 dB`), PSNR `25.46 dB` (`36.53 dB` TI2I) | [report](results/qwen-image-21-turbo-w4a16-hgptq/README.md) |
 | Image-gen (`Base`) | [`Qwen-Image-2.1-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen-Image-2.1-W4A16-HGPTQ) | `32.45 GiB → 9.82 GiB` (`3.31×`) | Velocity cos `0.9991` (`28.85 dB`), PSNR `26.97 dB` (`36.61 dB` TI2I) | [report](results/qwen-image-21-w4a16-hgptq/README.md) |
+| `DFlash2` drafter (`SenseNova-Loop-9B`) | [`SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ) | `1.80 GiB → 0.69 GiB` (`2.60×`) | Hidden cos `0.9970`, Top-1 `94.87%`, Top-16 recall `94.77%` | [receipt](results/sensenova-loop-9b-w4a16-hgptq/dflash2_probe_receipt.json) |
+| `DFlash` drafter (`Ornith-1.5-9B`) | [`Ornith-1.5-9B-DFlash-W4A16-HGPTQ`](https://huggingface.co/nchapman/Ornith-1.5-9B-DFlash-W4A16-HGPTQ) | `2.41 GiB → 0.70 GiB` (`3.43×`) | Hidden cos `0.9879`, Top-1 `85.10%`, Top-16 recall `92.00%` | [receipt](results/ornith-1.5-dflash-w4a16-hgptq/9b_probe_receipt.json) |
+| `DFlash` drafter (`Ornith-1.5-35B-A3B`) | [`Ornith-1.5-35B-A3B-DFlash-W4A16-HGPTQ`](https://huggingface.co/nchapman/Ornith-1.5-35B-A3B-DFlash-W4A16-HGPTQ) | `0.72 GiB → 0.21 GiB` (`3.48×`) | Hidden cos `0.9814`, Top-1 `82.71%`, Top-16 recall `89.86%` | [receipt](results/ornith-1.5-dflash-w4a16-hgptq/35b_probe_receipt.json) |
+
+### Pure-Ternary (`W1.58`) Bonsai 2 / 2.5 Importer (`warp-quant import-bonsai`)
+`src/warp_quant/ternary/import_bonsai.py` (`warp-quant import-bonsai`) losslessly converts PrismML's Apache-2.0 `Ternary-Bonsai-2` / `2.5` MLX checkpoints into `warp34` / vLLM safetensors checkpoints — supporting both **`--packing 5trit`** (exact `PTQ1_0` base-3, `1.75 bpw`, native `FP16` scales) and **`--packing w2a16`** (`compressed-tensors` `uint2b2`, `2.125 bpw`, Marlin-aligned) — paired with our `W4A16-HGPTQ` (`g64-h64` + `linear_fc2` `h16`) vision tower and Native MTP draft head:
+
+```bash
+uv run --no-sync warp-quant import-bonsai \
+  --src-dir out/prism-bonsai25-27b-mlx \
+  --output-dir out/Ternary-Bonsai-2.5-27B-5Trit \
+  --vision-calib-dir data/vision-calib-v2 \
+  --embed-bits 2 --lm-head-bits 2 --packing 5trit
+```
+
+- **Zero-drift sign-folding & transforms**: Explicit PrismML sign vectors are pre-folded into `input_layernorm`, `post_attention_layernorm`, `model.norm`, `mtp.norm`, `in_proj_{a,b}`, and `mlp.up_proj`; `o_proj`/`out_proj` input signs are stored in `quantization_config.warp_quant_input_signs["v_o_proj"]`, and rotated 2-bit/5-trit `embed_tokens` inverse-FWHT metadata is stored in `quantization_config.warp_quant_embed_w2`.
+- **5-trit (`PTQ1_0`) codec**: `weight_5trit` (`uint8`, `(N, K // 128, 26)`) + native `FP16` `weight_scale` + `int64` `weight_shape` (`16×5 + 8×5 + 2×4 = 128` trits/group, branchless `(((uint8_t)(q * pow3[n]) * 3u) >> 8) - 1`, verified bit-exact across all `243`/`81` states).
+- **Measured 27B parity vs. original PrismML MLX reference**: Text `Mean KL = 0.003190`, `PPL 33.54 → 33.58` (`98.68%` top-1 over `3,636` tokens on `probe-guard`), Vision `mean_cosine = 0.997003` (`32` held-out `vision-probe-v2` images), Native MTP `83.8%` top-1 (`96.0%` top-5) on code and `63.8%` top-1 (`87.2%` top-5) on prose (`9B` MTP: `87.9%` / `100.0%` on code).
+
+| Public `warp34` 5-Trit Release | Weights Size | Hadamard | Extras |
+|---|---:|---|---|
+| [`nchapman/Ternary-Bonsai-2-2B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-2B-warp34) | **`0.71 GB`** (`0.66 GiB`) | `H_512` | `W4A16-HGPTQ` vision |
+| [`nchapman/Ternary-Bonsai-2-4B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-4B-warp34) | **`1.32 GB`** (`1.23 GiB`) | `H_512` | `W4A16-HGPTQ` vision + Native MTP |
+| [`nchapman/Ternary-Bonsai-2-9B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2-9B-warp34) | **`2.36 GB`** (`2.20 GiB`) | `H_4096` | `W4A16-HGPTQ` vision + Native MTP |
+| [`nchapman/Ternary-Bonsai-2.5-27B-warp34`](https://huggingface.co/nchapman/Ternary-Bonsai-2.5-27B-warp34) | **`6.43 GB`** (`5.99 GiB`) | `H_1024` | `W4A16-HGPTQ` vision + Native MTP |
+
 
 ## Benchmarks & Technical Reports
 

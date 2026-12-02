@@ -1,0 +1,188 @@
+{
+  "probe-v4": {
+    "eval_set": "probe-v4.jsonl",
+    "rows": 378,
+    "tokens": 840187,
+    "ppl_base": 3.8302,
+    "ppl_quant": 7.049,
+    "ppl_delta_pct": 84.035,
+    "mean_kl": 0.885255,
+    "weighted_kl": 0.777416,
+    "weighted_kl_protocol": "cascade90-ml10-language-macro",
+    "p999_kl": 21.3082,
+    "elapsed_s": 51.65,
+    "domains": {
+      "belebele_arb_Arab": {
+        "tokens": 2146,
+        "mean_kl": 1.089968,
+        "ppl_base": 21.1154,
+        "ppl_quant": 79.9459
+      },
+      "belebele_deu_Latn": {
+        "tokens": 2279,
+        "mean_kl": 0.966661,
+        "ppl_base": 14.243,
+        "ppl_quant": 45.3619
+      },
+      "belebele_fra_Latn": {
+        "tokens": 2152,
+        "mean_kl": 0.716433,
+        "ppl_base": 10.9743,
+        "ppl_quant": 26.4546
+      },
+      "belebele_hin_Deva": {
+        "tokens": 3232,
+        "mean_kl": 0.819306,
+        "ppl_base": 9.1005,
+        "ppl_quant": 21.8582
+      },
+      "belebele_ita_Latn": {
+        "tokens": 2341,
+        "mean_kl": 0.92782,
+        "ppl_base": 12.1693,
+        "ppl_quant": 36.7173
+      },
+      "belebele_jpn_Jpan": {
+        "tokens": 1930,
+        "mean_kl": 0.851034,
+        "ppl_base": 18.3786,
+        "ppl_quant": 49.896
+      },
+      "belebele_rus_Cyrl": {
+        "tokens": 2319,
+        "mean_kl": 1.040862,
+        "ppl_base": 12.963,
+        "ppl_quant": 46.9031
+      },
+      "belebele_spa_Latn": {
+        "tokens": 2305,
+        "mean_kl": 0.724705,
+        "ppl_base": 13.8935,
+        "ppl_quant": 36.0354
+      },
+      "belebele_zho_Hans": {
+        "tokens": 1757,
+        "mean_kl": 1.094938,
+        "ppl_base": 21.5125,
+        "ppl_quant": 93.6122
+      },
+      "chat": {
+        "tokens": 218113,
+        "mean_kl": 0.777805,
+        "ppl_base": 3.8395,
+        "ppl_quant": 8.1846
+      },
+      "conversational_agent": {
+        "tokens": 73096,
+        "mean_kl": 1.161669,
+        "ppl_base": 4.0397,
+        "ppl_quant": 6.6046
+      },
+      "instruction_following": {
+        "tokens": 39769,
+        "mean_kl": 0.543381,
+        "ppl_base": 3.8778,
+        "ppl_quant": 6.6075
+      },
+      "math": {
+        "tokens": 302893,
+        "mean_kl": 0.657614,
+        "ppl_base": 2.2884,
+        "ppl_quant": 4.2873
+      },
+      "science": {
+        "tokens": 65124,
+        "mean_kl": 0.704196,
+        "ppl_base": 3.1828,
+        "ppl_quant": 6.6405
+      },
+      "swe": {
+        "tokens": 65520,
+        "mean_kl": 2.249914,
+        "ppl_base": 19.5978,
+        "ppl_quant": 26.2914
+      },
+      "terminal_agent": {
+        "tokens": 55211,
+        "mean_kl": 1.025015,
+        "ppl_base": 6.5854,
+        "ppl_quant": 7.9586
+      }
+    }
+  },
+  "probe-guard": {
+    "eval_set": "probe-guard.jsonl",
+    "rows": 76,
+    "tokens": 19534,
+    "ppl_base": 12.782,
+    "ppl_quant": 30.0093,
+    "ppl_delta_pct": 134.778,
+    "mean_kl": 0.791944,
+    "weighted_kl": 0.886533,
+    "weighted_kl_protocol": "cascade90-ml10-language-macro",
+    "p999_kl": 9.6952,
+    "elapsed_s": 8.76,
+    "domains": {
+      "belebele_arb_Arab": {
+        "tokens": 820,
+        "mean_kl": 1.064069,
+        "ppl_base": 26.2107,
+        "ppl_quant": 101.2426
+      },
+      "belebele_deu_Latn": {
+        "tokens": 897,
+        "mean_kl": 1.028444,
+        "ppl_base": 14.1927,
+        "ppl_quant": 44.4883
+      },
+      "belebele_fra_Latn": {
+        "tokens": 985,
+        "mean_kl": 0.952653,
+        "ppl_base": 11.1753,
+        "ppl_quant": 33.3009
+      },
+      "belebele_hin_Deva": {
+        "tokens": 1514,
+        "mean_kl": 0.767009,
+        "ppl_base": 8.9368,
+        "ppl_quant": 19.5589
+      },
+      "belebele_ita_Latn": {
+        "tokens": 813,
+        "mean_kl": 0.782435,
+        "ppl_base": 13.4315,
+        "ppl_quant": 33.6452
+      },
+      "belebele_jpn_Jpan": {
+        "tokens": 717,
+        "mean_kl": 0.851001,
+        "ppl_base": 13.3728,
+        "ppl_quant": 37.6809
+      },
+      "belebele_rus_Cyrl": {
+        "tokens": 967,
+        "mean_kl": 1.036645,
+        "ppl_base": 14.2082,
+        "ppl_quant": 49.7115
+      },
+      "belebele_spa_Latn": {
+        "tokens": 788,
+        "mean_kl": 0.541752,
+        "ppl_base": 11.8608,
+        "ppl_quant": 23.1977
+      },
+      "belebele_zho_Hans": {
+        "tokens": 671,
+        "mean_kl": 0.954784,
+        "ppl_base": 20.7021,
+        "ppl_quant": 76.593
+      },
+      "no_robots": {
+        "tokens": 11362,
+        "mean_kl": 0.726887,
+        "ppl_base": 12.2875,
+        "ppl_quant": 25.2215
+      }
+    }
+  }
+}
