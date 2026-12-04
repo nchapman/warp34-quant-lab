@@ -927,12 +927,12 @@ def stream_gather_ple_embeds(
         with safe_open(str(ckpt_dir / sfname), framework="pt", device="cpu") as f:
             for kpref, d_h, is_q, hit_idx_cpu, local_rows in file_tasks[sfname]:
                 if is_q:
-                    wp = f.get_tensor(f"{kpref}.weight_packed")[local_rows]
-                    ws = f.get_tensor(f"{kpref}.weight_scale")[local_rows]
+                    wp = f.get_slice(f"{kpref}.weight_packed")[local_rows]
+                    ws = f.get_slice(f"{kpref}.weight_scale")[local_rows]
                     wlut = f.get_tensor(f"{kpref}.weight_lut")
                     res.append((hit_idx_cpu, d_h, True, (wp, ws, wlut)))
                 else:
-                    w = f.get_tensor(f"{kpref}.weight")[local_rows]
+                    w = f.get_slice(f"{kpref}.weight")[local_rows]
                     res.append((hit_idx_cpu, d_h, False, w))
         return res
 

@@ -271,6 +271,7 @@ def test_readme_summary_table_matches_published_receipts():
             root / "results/ornith-15-35b-a3b-w4a16-hgptq/probe_results.json",
         ),
         ("Qwen/Qwen3.8-Flash-Next", root / "results/qwen38-flash-next-w4a16-hgptq/probe_results.json"),
+        ("Qwen/Qwen4-35B-A3B", root / "results/qwen4-35b-a3b-w4a16-hgptq/probe_results.json"),
     ]
     for model_name, probe_path in expected:
         row_line = next(
@@ -360,6 +361,10 @@ def test_model_cards_match_published_receipts() -> None:
             "results/qwen38-flash-next-w4a16-hgptq/probe_results.json",
         ),
         (
+            "results/qwen4-35b-a3b-w4a16-hgptq/TECHNICAL.md",
+            "results/qwen4-35b-a3b-w4a16-hgptq/probe_results.json",
+        ),
+        (
             "results/qwen38-flash-next-w26a16-hgptq-rco/TECHNICAL.md",
             "results/qwen38-flash-next-w26a16-hgptq-rco/v2_receipts/probe_flash_next_w26_v2.json",
         ),
@@ -417,6 +422,10 @@ def test_published_user_model_cards_have_frontmatter_and_technical_reports() -> 
         (
             "results/qwen38-flash-next-w4a16-hgptq/README.md",
             "results/qwen38-flash-next-w4a16-hgptq/TECHNICAL.md",
+        ),
+        (
+            "results/qwen4-35b-a3b-w4a16-hgptq/README.md",
+            "results/qwen4-35b-a3b-w4a16-hgptq/TECHNICAL.md",
         ),
         (
             "results/rco-9b-w2w4/README-W2.6A16-HGPTQ-RCO.md",

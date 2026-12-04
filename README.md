@@ -1,6 +1,6 @@
 # warp34-quant-lab
 
-Full-model 4-bit (`W4A16-HGPTQ`) and sub-3-bit (`W2.6` `HGPTQ-RCO`) quantization, calibration, and teacher-forced fidelity probing for the Qwen 3.5 / 3.6 / 3.8 model family and related architectures (`SenseNova-Loop`, `Ornith-1.5`, PrismML `Ternary Bonsai`).
+Full-model 4-bit (`W4A16-HGPTQ`) and sub-3-bit (`W2.6` `HGPTQ-RCO`) quantization, calibration, and teacher-forced fidelity probing for the Qwen 3.5 / 3.6 / 3.8 / 4 model family and related architectures (`SenseNova-Loop`, `Ornith-1.5`, PrismML `Ternary Bonsai`).
 
 Most quant releases optimize one narrow piece of a model — usually just the text weights — and leave everything else uncalibrated, stripped out, or packed in formats that trade away GPU speed. `warp34-quant-lab` calibrates and quantizes **text, Vision, Native Multi-Token Prediction (MTP), routed and shared MoE experts, and `Qwen3.8-Flash-Next`'s Layer-1 N-gram table** together in strictly GPU-fast `2/4/8`-bit `compressed-tensors` format for [`warp34`](https://github.com/nchapman/warp34) and `vLLM`.
 
@@ -183,6 +183,7 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 | `ornith-ai/Ornith-1.5-35B-A3B` | [`Ornith-1.5-35B-A3B-W4A16-HGPTQ`](https://huggingface.co/nchapman/Ornith-1.5-35B-A3B-W4A16-HGPTQ) ([report](results/ornith-15-35b-a3b-w4a16-hgptq/TECHNICAL.md)) | `18.78 GiB` | `10.8033 → 10.2627` (`-5.004%`) | `0.113922` | `0.228886` (`0.164721`) | `0.021504` (`91.44%`) | `0.030482` (`96.36%`) | `97.04%` |
 | `Apexintelligence-AI/Apex-35B-V1.0` | [`Apex-35B-V1.0-W4A16-HGPTQ`](https://huggingface.co/nchapman/Apex-35B-V1.0-W4A16-HGPTQ) ([report](results/apex-35b-v1-w4a16-hgptq/TECHNICAL.md)) | `18.78 GiB` | `5.1325 → 4.9373` (`-3.804%`) | `0.070100` | `0.062547` (`0.057495`) | `0.012086` (`95.06%`) | `0.016896` (`97.35%`) | `99.26%` |
 | `Qwen/Qwen3.8-Flash-Next` | [`Qwen3.8-Flash-Next-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen3.8-Flash-Next-W4A16-HGPTQ) ([report](results/qwen38-flash-next-w4a16-hgptq/TECHNICAL.md)) | `92.84 GiB` | `3.6085 → 3.5683` (`-1.114%`) | `0.042091` | `0.088441` (`0.067320`) | `0.018417` (`95.41%`) | `0.017124` (`97.35%`) | `99.26%` |
+| `Qwen/Qwen4-35B-A3B` | [`Qwen4-35B-A3B-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen4-35B-A3B-W4A16-HGPTQ) ([report](results/qwen4-35b-a3b-w4a16-hgptq/TECHNICAL.md)) | `30.24 GiB` | `11.9352 → 12.0187` (`+0.700%`; assistant `2.6251 → 2.6385`) | `0.176326` (`0.0600` assistant) | `0.328535` (`0.242559`) | `0.028945` (`92.55%`) | `0.067444` (`95.36%`) | `91.11%` |
 | `sensenova/SenseNova-Loop-9B` | [`SenseNova-Loop-9B-W4A16-HGPTQ`](https://huggingface.co/nchapman/SenseNova-Loop-9B-W4A16-HGPTQ) ([receipts](results/sensenova-loop-9b-w4a16-hgptq/)) | `6.68 GiB` | `7.2575 → 6.0988` (`-15.966%`) | `0.122235` | `0.151130` (`0.111386`) | `0.024279` (`92.25%`) | `0.062126` (`98.34%`) | `97.04%` |
 
 ### Sub-3-Bit Mixed-Precision Checkpoints (`HGPTQ-RCO` V2: `w2_g128_sym` + `w4_g128` + `W8` Head)

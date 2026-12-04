@@ -1,0 +1,507 @@
+{
+  "_description": "Role-split and component receipts backing the assistant-vs-context table and the MTP / vision guard notes in TECHNICAL.md. Same H200 checkpoint, base revision, frozen datasets and native Qwen4 token IDs as probe_results.json; nothing was recalibrated. Assistant = reasoning + reply + tool-call labels from Qwen4Tokenizer.render_tokens_and_labels (shifted by one for next-token scoring); context = non-trainable protocol/prompt positions. native_* = direct upstream Transformers BF16, one conversation per forward; stream_* = the W4 streaming probe.",
+  "role_fidelity": {
+    "probe-v4/ALL/assistant": {
+      "tokens": 591181,
+      "native_bf16_ppl": 2.625071,
+      "stream_bf16_ppl": 2.629356,
+      "stream_w4_ppl": 2.638475,
+      "kl_native_bf16_vs_w4": 0.060011,
+      "top1_native_bf16_vs_w4": 0.934993
+    },
+    "probe-v4/instruction_following/assistant": {
+      "tokens": 31706,
+      "native_bf16_ppl": 2.852658,
+      "stream_bf16_ppl": 2.858937,
+      "stream_w4_ppl": 2.822403,
+      "kl_native_bf16_vs_w4": 0.073945,
+      "top1_native_bf16_vs_w4": 0.925345
+    },
+    "probe-v4/ALL/context": {
+      "tokens": 253703,
+      "native_bf16_ppl": 411.974247,
+      "stream_bf16_ppl": 405.259542,
+      "stream_w4_ppl": 411.442472,
+      "kl_native_bf16_vs_w4": 0.65912,
+      "top1_native_bf16_vs_w4": 0.752013
+    },
+    "probe-v4/instruction_following/context": {
+      "tokens": 8509,
+      "native_bf16_ppl": 352.223482,
+      "stream_bf16_ppl": 349.193176,
+      "stream_w4_ppl": 362.771026,
+      "kl_native_bf16_vs_w4": 0.382226,
+      "top1_native_bf16_vs_w4": 0.787167
+    },
+    "probe-v4/chat/assistant": {
+      "tokens": 198124,
+      "native_bf16_ppl": 4.02102,
+      "stream_bf16_ppl": 4.037216,
+      "stream_w4_ppl": 4.059417,
+      "kl_native_bf16_vs_w4": 0.133662,
+      "top1_native_bf16_vs_w4": 0.900325
+    },
+    "probe-v4/chat/context": {
+      "tokens": 20699,
+      "native_bf16_ppl": 253.454632,
+      "stream_bf16_ppl": 250.393395,
+      "stream_w4_ppl": 251.189414,
+      "kl_native_bf16_vs_w4": 0.326367,
+      "top1_native_bf16_vs_w4": 0.792212
+    },
+    "probe-v4/science/assistant": {
+      "tokens": 55993,
+      "native_bf16_ppl": 2.863879,
+      "stream_bf16_ppl": 2.86429,
+      "stream_w4_ppl": 2.877362,
+      "kl_native_bf16_vs_w4": 0.020971,
+      "top1_native_bf16_vs_w4": 0.948226
+    },
+    "probe-v4/science/context": {
+      "tokens": 9351,
+      "native_bf16_ppl": 106.901971,
+      "stream_bf16_ppl": 104.075973,
+      "stream_w4_ppl": 107.859622,
+      "kl_native_bf16_vs_w4": 0.440549,
+      "top1_native_bf16_vs_w4": 0.799701
+    },
+    "probe-v4/belebele_spa_Latn/assistant": {
+      "tokens": 105,
+      "native_bf16_ppl": 18.239818,
+      "stream_bf16_ppl": 19.130689,
+      "stream_w4_ppl": 22.953975,
+      "kl_native_bf16_vs_w4": 0.026576,
+      "top1_native_bf16_vs_w4": 0.971429
+    },
+    "probe-v4/belebele_spa_Latn/context": {
+      "tokens": 2308,
+      "native_bf16_ppl": 138.731626,
+      "stream_bf16_ppl": 138.153296,
+      "stream_w4_ppl": 142.917365,
+      "kl_native_bf16_vs_w4": 0.287374,
+      "top1_native_bf16_vs_w4": 0.793328
+    },
+    "probe-v4/math/assistant": {
+      "tokens": 267179,
+      "native_bf16_ppl": 1.91243,
+      "stream_bf16_ppl": 1.913154,
+      "stream_w4_ppl": 1.918524,
+      "kl_native_bf16_vs_w4": 0.016019,
+      "top1_native_bf16_vs_w4": 0.958051
+    },
+    "probe-v4/math/context": {
+      "tokens": 35854,
+      "native_bf16_ppl": 121.77173,
+      "stream_bf16_ppl": 117.534106,
+      "stream_w4_ppl": 125.514923,
+      "kl_native_bf16_vs_w4": 0.614984,
+      "top1_native_bf16_vs_w4": 0.782702
+    },
+    "probe-v4/belebele_zho_Hans/assistant": {
+      "tokens": 61,
+      "native_bf16_ppl": 435.54292,
+      "stream_bf16_ppl": 369.825234,
+      "stream_w4_ppl": 303.246892,
+      "kl_native_bf16_vs_w4": 0.028634,
+      "top1_native_bf16_vs_w4": 0.967213
+    },
+    "probe-v4/belebele_zho_Hans/context": {
+      "tokens": 1807,
+      "native_bf16_ppl": 217.015411,
+      "stream_bf16_ppl": 217.580178,
+      "stream_w4_ppl": 230.461081,
+      "kl_native_bf16_vs_w4": 0.267763,
+      "top1_native_bf16_vs_w4": 0.801328
+    },
+    "probe-v4/belebele_rus_Cyrl/assistant": {
+      "tokens": 89,
+      "native_bf16_ppl": 82.276607,
+      "stream_bf16_ppl": 79.117229,
+      "stream_w4_ppl": 94.369768,
+      "kl_native_bf16_vs_w4": 0.059328,
+      "top1_native_bf16_vs_w4": 0.988764
+    },
+    "probe-v4/belebele_rus_Cyrl/context": {
+      "tokens": 2340,
+      "native_bf16_ppl": 129.932818,
+      "stream_bf16_ppl": 131.880391,
+      "stream_w4_ppl": 133.510449,
+      "kl_native_bf16_vs_w4": 0.360031,
+      "top1_native_bf16_vs_w4": 0.772222
+    },
+    "probe-v4/belebele_ita_Latn/assistant": {
+      "tokens": 96,
+      "native_bf16_ppl": 28.597934,
+      "stream_bf16_ppl": 29.292259,
+      "stream_w4_ppl": 39.372047,
+      "kl_native_bf16_vs_w4": 0.049302,
+      "top1_native_bf16_vs_w4": 0.958333
+    },
+    "probe-v4/belebele_ita_Latn/context": {
+      "tokens": 2355,
+      "native_bf16_ppl": 135.246149,
+      "stream_bf16_ppl": 135.410657,
+      "stream_w4_ppl": 135.928292,
+      "kl_native_bf16_vs_w4": 0.337796,
+      "top1_native_bf16_vs_w4": 0.784713
+    },
+    "probe-v4/belebele_deu_Latn/assistant": {
+      "tokens": 86,
+      "native_bf16_ppl": 26.960946,
+      "stream_bf16_ppl": 28.87471,
+      "stream_w4_ppl": 31.654846,
+      "kl_native_bf16_vs_w4": 0.029508,
+      "top1_native_bf16_vs_w4": 0.988372
+    },
+    "probe-v4/belebele_deu_Latn/context": {
+      "tokens": 2303,
+      "native_bf16_ppl": 148.211024,
+      "stream_bf16_ppl": 151.386014,
+      "stream_w4_ppl": 155.516769,
+      "kl_native_bf16_vs_w4": 0.384461,
+      "top1_native_bf16_vs_w4": 0.7868
+    },
+    "probe-v4/conversational_agent/assistant": {
+      "tokens": 4227,
+      "native_bf16_ppl": 2.355198,
+      "stream_bf16_ppl": 2.353555,
+      "stream_w4_ppl": 2.37742,
+      "kl_native_bf16_vs_w4": 0.058956,
+      "top1_native_bf16_vs_w4": 0.929974
+    },
+    "probe-v4/conversational_agent/context": {
+      "tokens": 68953,
+      "native_bf16_ppl": 4038.332058,
+      "stream_bf16_ppl": 4015.667366,
+      "stream_w4_ppl": 3847.580377,
+      "kl_native_bf16_vs_w4": 0.880075,
+      "top1_native_bf16_vs_w4": 0.78378
+    },
+    "probe-v4/belebele_fra_Latn/assistant": {
+      "tokens": 92,
+      "native_bf16_ppl": 27.780185,
+      "stream_bf16_ppl": 28.436062,
+      "stream_w4_ppl": 25.213146,
+      "kl_native_bf16_vs_w4": 0.037048,
+      "top1_native_bf16_vs_w4": 0.978261
+    },
+    "probe-v4/belebele_fra_Latn/context": {
+      "tokens": 2171,
+      "native_bf16_ppl": 117.766729,
+      "stream_bf16_ppl": 117.447445,
+      "stream_w4_ppl": 126.669448,
+      "kl_native_bf16_vs_w4": 0.322905,
+      "top1_native_bf16_vs_w4": 0.787655
+    },
+    "probe-v4/swe/assistant": {
+      "tokens": 0,
+      "native_bf16_ppl": null,
+      "stream_bf16_ppl": null,
+      "stream_w4_ppl": null,
+      "kl_native_bf16_vs_w4": null,
+      "top1_native_bf16_vs_w4": null
+    },
+    "probe-v4/swe/context": {
+      "tokens": 65520,
+      "native_bf16_ppl": 193.028572,
+      "stream_bf16_ppl": 186.094693,
+      "stream_w4_ppl": 188.254819,
+      "kl_native_bf16_vs_w4": 0.737362,
+      "top1_native_bf16_vs_w4": 0.668864
+    },
+    "probe-v4/belebele_jpn_Jpan/assistant": {
+      "tokens": 86,
+      "native_bf16_ppl": 79.099309,
+      "stream_bf16_ppl": 81.811654,
+      "stream_w4_ppl": 78.17831,
+      "kl_native_bf16_vs_w4": 0.062598,
+      "top1_native_bf16_vs_w4": 0.976744
+    },
+    "probe-v4/belebele_jpn_Jpan/context": {
+      "tokens": 1954,
+      "native_bf16_ppl": 349.77276,
+      "stream_bf16_ppl": 361.752936,
+      "stream_w4_ppl": 349.397788,
+      "kl_native_bf16_vs_w4": 0.32139,
+      "top1_native_bf16_vs_w4": 0.764074
+    },
+    "probe-v4/terminal_agent/assistant": {
+      "tokens": 33116,
+      "native_bf16_ppl": 1.990379,
+      "stream_bf16_ppl": 1.989885,
+      "stream_w4_ppl": 2.00815,
+      "kl_native_bf16_vs_w4": 0.027628,
+      "top1_native_bf16_vs_w4": 0.942898
+    },
+    "probe-v4/terminal_agent/context": {
+      "tokens": 24214,
+      "native_bf16_ppl": 201.699159,
+      "stream_bf16_ppl": 204.500821,
+      "stream_w4_ppl": 224.576739,
+      "kl_native_bf16_vs_w4": 0.617397,
+      "top1_native_bf16_vs_w4": 0.748617
+    },
+    "probe-v4/belebele_arb_Arab/assistant": {
+      "tokens": 87,
+      "native_bf16_ppl": 38.51365,
+      "stream_bf16_ppl": 41.764598,
+      "stream_w4_ppl": 31.383733,
+      "kl_native_bf16_vs_w4": 0.030005,
+      "top1_native_bf16_vs_w4": 0.954023
+    },
+    "probe-v4/belebele_arb_Arab/context": {
+      "tokens": 2154,
+      "native_bf16_ppl": 207.398031,
+      "stream_bf16_ppl": 212.76659,
+      "stream_w4_ppl": 224.953735,
+      "kl_native_bf16_vs_w4": 0.372451,
+      "top1_native_bf16_vs_w4": 0.772516
+    },
+    "probe-v4/belebele_hin_Deva/assistant": {
+      "tokens": 134,
+      "native_bf16_ppl": 17.845904,
+      "stream_bf16_ppl": 16.347283,
+      "stream_w4_ppl": 16.333134,
+      "kl_native_bf16_vs_w4": 0.035619,
+      "top1_native_bf16_vs_w4": 0.977612
+    },
+    "probe-v4/belebele_hin_Deva/context": {
+      "tokens": 3211,
+      "native_bf16_ppl": 48.631776,
+      "stream_bf16_ppl": 47.595125,
+      "stream_w4_ppl": 50.470703,
+      "kl_native_bf16_vs_w4": 0.403783,
+      "top1_native_bf16_vs_w4": 0.791965
+    },
+    "probe-guard/ALL/assistant": {
+      "tokens": 7641,
+      "native_bf16_ppl": 10.485828,
+      "stream_bf16_ppl": 10.452764,
+      "stream_w4_ppl": 10.460048,
+      "kl_native_bf16_vs_w4": 0.080002,
+      "top1_native_bf16_vs_w4": 0.893469
+    },
+    "probe-guard/no_robots/assistant": {
+      "tokens": 7322,
+      "native_bf16_ppl": 9.814464,
+      "stream_bf16_ppl": 9.78465,
+      "stream_w4_ppl": 9.864929,
+      "kl_native_bf16_vs_w4": 0.081936,
+      "top1_native_bf16_vs_w4": 0.890057
+    },
+    "probe-guard/ALL/context": {
+      "tokens": 12749,
+      "native_bf16_ppl": 187.879284,
+      "stream_bf16_ppl": 187.265358,
+      "stream_w4_ppl": 196.031203,
+      "kl_native_bf16_vs_w4": 0.344471,
+      "top1_native_bf16_vs_w4": 0.786885
+    },
+    "probe-guard/no_robots/context": {
+      "tokens": 4501,
+      "native_bf16_ppl": 310.38164,
+      "stream_bf16_ppl": 305.697296,
+      "stream_w4_ppl": 325.961222,
+      "kl_native_bf16_vs_w4": 0.323028,
+      "top1_native_bf16_vs_w4": 0.801155
+    },
+    "probe-guard/belebele_jpn_Jpan/assistant": {
+      "tokens": 29,
+      "native_bf16_ppl": 132.790579,
+      "stream_bf16_ppl": 141.864185,
+      "stream_w4_ppl": 91.598529,
+      "kl_native_bf16_vs_w4": 0.024967,
+      "top1_native_bf16_vs_w4": 1.0
+    },
+    "probe-guard/belebele_jpn_Jpan/context": {
+      "tokens": 732,
+      "native_bf16_ppl": 263.233706,
+      "stream_bf16_ppl": 270.772489,
+      "stream_w4_ppl": 268.140072,
+      "kl_native_bf16_vs_w4": 0.415907,
+      "top1_native_bf16_vs_w4": 0.770492
+    },
+    "probe-guard/belebele_rus_Cyrl/assistant": {
+      "tokens": 33,
+      "native_bf16_ppl": 100.05491,
+      "stream_bf16_ppl": 99.089107,
+      "stream_w4_ppl": 53.013087,
+      "kl_native_bf16_vs_w4": 0.044502,
+      "top1_native_bf16_vs_w4": 1.0
+    },
+    "probe-guard/belebele_rus_Cyrl/context": {
+      "tokens": 978,
+      "native_bf16_ppl": 133.036993,
+      "stream_bf16_ppl": 127.511521,
+      "stream_w4_ppl": 129.965653,
+      "kl_native_bf16_vs_w4": 0.338381,
+      "top1_native_bf16_vs_w4": 0.785276
+    },
+    "probe-guard/belebele_arb_Arab/assistant": {
+      "tokens": 30,
+      "native_bf16_ppl": 88.260559,
+      "stream_bf16_ppl": 74.998421,
+      "stream_w4_ppl": 41.447836,
+      "kl_native_bf16_vs_w4": 0.076358,
+      "top1_native_bf16_vs_w4": 0.933333
+    },
+    "probe-guard/belebele_arb_Arab/context": {
+      "tokens": 830,
+      "native_bf16_ppl": 269.989772,
+      "stream_bf16_ppl": 265.897829,
+      "stream_w4_ppl": 278.966887,
+      "kl_native_bf16_vs_w4": 0.297054,
+      "top1_native_bf16_vs_w4": 0.763855
+    },
+    "probe-guard/belebele_deu_Latn/assistant": {
+      "tokens": 33,
+      "native_bf16_ppl": 34.030655,
+      "stream_bf16_ppl": 29.77937,
+      "stream_w4_ppl": 34.656732,
+      "kl_native_bf16_vs_w4": 0.037935,
+      "top1_native_bf16_vs_w4": 0.939394
+    },
+    "probe-guard/belebele_deu_Latn/context": {
+      "tokens": 908,
+      "native_bf16_ppl": 143.763344,
+      "stream_bf16_ppl": 147.068184,
+      "stream_w4_ppl": 149.876613,
+      "kl_native_bf16_vs_w4": 0.319621,
+      "top1_native_bf16_vs_w4": 0.812775
+    },
+    "probe-guard/belebele_zho_Hans/assistant": {
+      "tokens": 23,
+      "native_bf16_ppl": 1071.447702,
+      "stream_bf16_ppl": 1061.534114,
+      "stream_w4_ppl": 1290.868696,
+      "kl_native_bf16_vs_w4": 0.042863,
+      "top1_native_bf16_vs_w4": 0.913043
+    },
+    "probe-guard/belebele_zho_Hans/context": {
+      "tokens": 693,
+      "native_bf16_ppl": 295.5822,
+      "stream_bf16_ppl": 294.766275,
+      "stream_w4_ppl": 320.900076,
+      "kl_native_bf16_vs_w4": 0.210264,
+      "top1_native_bf16_vs_w4": 0.819625
+    },
+    "probe-guard/belebele_hin_Deva/assistant": {
+      "tokens": 60,
+      "native_bf16_ppl": 10.774679,
+      "stream_bf16_ppl": 10.714964,
+      "stream_w4_ppl": 9.568863,
+      "kl_native_bf16_vs_w4": 0.024982,
+      "top1_native_bf16_vs_w4": 0.95
+    },
+    "probe-guard/belebele_hin_Deva/context": {
+      "tokens": 1500,
+      "native_bf16_ppl": 48.218813,
+      "stream_bf16_ppl": 51.703722,
+      "stream_w4_ppl": 51.962966,
+      "kl_native_bf16_vs_w4": 0.452875,
+      "top1_native_bf16_vs_w4": 0.774
+    },
+    "probe-guard/belebele_fra_Latn/assistant": {
+      "tokens": 27,
+      "native_bf16_ppl": 122.482826,
+      "stream_bf16_ppl": 138.295628,
+      "stream_w4_ppl": 98.02585,
+      "kl_native_bf16_vs_w4": 0.013248,
+      "top1_native_bf16_vs_w4": 1.0
+    },
+    "probe-guard/belebele_fra_Latn/context": {
+      "tokens": 1002,
+      "native_bf16_ppl": 93.834258,
+      "stream_bf16_ppl": 91.425222,
+      "stream_w4_ppl": 98.865163,
+      "kl_native_bf16_vs_w4": 0.333221,
+      "top1_native_bf16_vs_w4": 0.772455
+    },
+    "probe-guard/belebele_ita_Latn/assistant": {
+      "tokens": 40,
+      "native_bf16_ppl": 27.282813,
+      "stream_bf16_ppl": 28.299627,
+      "stream_w4_ppl": 29.759031,
+      "kl_native_bf16_vs_w4": 0.055257,
+      "top1_native_bf16_vs_w4": 1.0
+    },
+    "probe-guard/belebele_ita_Latn/context": {
+      "tokens": 817,
+      "native_bf16_ppl": 197.339622,
+      "stream_bf16_ppl": 193.473569,
+      "stream_w4_ppl": 192.209066,
+      "kl_native_bf16_vs_w4": 0.356713,
+      "top1_native_bf16_vs_w4": 0.762546
+    },
+    "probe-guard/belebele_spa_Latn/assistant": {
+      "tokens": 44,
+      "native_bf16_ppl": 16.89973,
+      "stream_bf16_ppl": 17.542245,
+      "stream_w4_ppl": 18.017664,
+      "kl_native_bf16_vs_w4": 0.012957,
+      "top1_native_bf16_vs_w4": 1.0
+    },
+    "probe-guard/belebele_spa_Latn/context": {
+      "tokens": 788,
+      "native_bf16_ppl": 228.671579,
+      "stream_bf16_ppl": 222.671339,
+      "stream_w4_ppl": 248.489062,
+      "kl_native_bf16_vs_w4": 0.400023,
+      "top1_native_bf16_vs_w4": 0.756345
+    }
+  },
+  "mtp_teacher_forced": {
+    "MTP/assistant/BF draft vs own target": {
+      "tokens": 2446,
+      "top1_matches": 2102,
+      "top1_agreement": 0.859362,
+      "prob_overlap": 0.851155
+    },
+    "MTP/assistant/W4 draft vs own target": {
+      "tokens": 2446,
+      "top1_matches": 2081,
+      "top1_agreement": 0.850777,
+      "prob_overlap": 0.845835
+    },
+    "MTP/assistant/BF vs W4 draft": {
+      "tokens": 2446,
+      "top1_matches": 2276,
+      "top1_agreement": 0.930499,
+      "prob_overlap": 0.933268
+    },
+    "MTP/assistant/BF vs W4 target": {
+      "tokens": 2446,
+      "top1_matches": 2295,
+      "top1_agreement": 0.938267,
+      "prob_overlap": 0.942135
+    },
+    "MTP/context/BF draft vs own target": {
+      "tokens": 9330,
+      "top1_matches": 3363,
+      "top1_agreement": 0.36045,
+      "prob_overlap": 0.351734
+    },
+    "MTP/context/W4 draft vs own target": {
+      "tokens": 9330,
+      "top1_matches": 3285,
+      "top1_agreement": 0.35209,
+      "prob_overlap": 0.348598
+    },
+    "MTP/context/BF vs W4 draft": {
+      "tokens": 9330,
+      "top1_matches": 6856,
+      "top1_agreement": 0.734834,
+      "prob_overlap": 0.768466
+    },
+    "MTP/context/BF vs W4 target": {
+      "tokens": 9330,
+      "top1_matches": 7072,
+      "top1_agreement": 0.757985,
+      "prob_overlap": 0.765419
+    }
+  },
+  "probe-v4_context_share_of_kl": 0.825,
+  "probe-v4_context_share_of_tokens": 0.3003,
+  "probe-guard_context_share_of_kl": 0.8778,
+  "probe-guard_context_share_of_tokens": 0.6253
+}
