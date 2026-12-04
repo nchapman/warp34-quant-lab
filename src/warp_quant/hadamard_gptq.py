@@ -1233,7 +1233,7 @@ def run_quantize(args: argparse.Namespace) -> None:
         return run_quantize_decision(args)
 
     cls_name = model_class(hub_id).__name__
-    if cls_name.startswith("Qwen4Exp") or cls_name == "Qwen3_5MoeForConditionalGeneration":
+    if cls_name.startswith(("Qwen4Exp", "Qwen4Moe")) or cls_name == "Qwen3_5MoeForConditionalGeneration":
         from warp_quant.streaming_moe import run_quantize_qwen4_exp
 
         return run_quantize_qwen4_exp(args)
@@ -2619,7 +2619,7 @@ def run_probe(args: argparse.Namespace) -> None:
         return run_probe_qwen_image(args)
 
     cls_name = model_class(str(base_dir)).__name__
-    if cls_name.startswith("Qwen4Exp") or cls_name == "Qwen3_5MoeForConditionalGeneration":
+    if cls_name.startswith(("Qwen4Exp", "Qwen4Moe")) or cls_name == "Qwen3_5MoeForConditionalGeneration":
         from warp_quant.streaming_moe import run_probe_qwen4_exp
 
         for q_name, qd in zip(quant_names, quant_dirs, strict=True):

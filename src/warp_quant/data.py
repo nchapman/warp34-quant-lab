@@ -258,6 +258,41 @@ def load_jsonl_calib(path: str | Path, num_samples: int) -> list[list[dict[str, 
     return [rec["messages"] for rec in load_jsonl_calib_records(path, num_samples)]
 
 
+def _has_native_qwen4_encoder(processor: Any) -> bool:
+    return type(processor.tokenizer).__name__ == "Qwen4Tokenizer"
+
+
+def _qwen4_chat_ids(processor: Any, messages: list[dict], **kwargs) -> list[int]:
+    # Encoding structured segments keeps literal control-token strings in user/tool
+    # content distinct from protocol delimiters. A text round trip loses that boundary.
+    prepared = []
+    for message in messages:
+        msg = dict(message)
+        content = msg.get("content")
+        if (
+            msg["role"] == "assistant"
+            and isinstance(content, str)
+            and content.startswith("<think>")
+            and not msg.get("reasoning_content")
+        ):
+            reasoning, sep, answer = content[7:].partition("</think>")
+            if sep:
+                msg.update(reasoning_content=reasoning.strip(), content=answer.lstrip("\n"))
+        prepared.append(msg)
+    return processor.tokenizer.apply_chat_template(
+        prepared, tokenize=True, add_generation_prompt=False, **kwargs
+    )
+
+
+def encode_probe_messages(processor: Any, messages: list[dict], max_length: int) -> torch.Tensor:
+    if _has_native_qwen4_encoder(processor):
+        return torch.tensor([_qwen4_chat_ids(processor, messages)[:max_length]], dtype=torch.long)
+    text = processor.apply_chat_template(messages, tokenize=False)
+    return processor.tokenizer(
+        text, add_special_tokens=False, truncation=True, max_length=max_length, return_tensors="pt"
+    )["input_ids"]
+
+
 def get_calibration_dataset(
     processor: Any,
     calib: str | Path,
@@ -274,6 +309,28 @@ def get_calibration_dataset(
 
     def tokenize(sample: dict[str, Any], index: int) -> dict[str, Any]:
         rec = records[sample["_rec_idx"]]
+        if _has_native_qwen4_encoder(processor):
+            effort = rec.get("reasoning_effort")
+            if rec.get("thinking_mode") == "off":
+                effort = "off"
+            elif effort not in ("off", "low", "high", "xhigh"):
+                effort = None
+            try:
+                ids = _qwen4_chat_ids(
+                    processor, rec["messages"], tools=rec.get("tools"), reasoning_effort=effort
+                )
+            except (ValueError, KeyError, TypeError) as exc:
+                print(
+                    f"[warp-quant] Skipping unencodable calibration record {index} in {path}: {exc}",
+                    flush=True,
+                )
+                return {"input_ids": [], "attention_mask": []}
+            excess = max(0, len(ids) - max_seq_length)
+            offset = excess if window == "tail" else 0
+            if window == "random":
+                offset = random.Random(f"{seed}:{index}").randrange(excess + 1)
+            ids = ids[offset : offset + max_seq_length]
+            return {"input_ids": ids, "attention_mask": [1] * len(ids)}
         try:
             text = render_conversation(
                 processor,
@@ -341,15 +398,7 @@ def load_batches(
             row = json.loads(line)
             msgs = row.get("messages") or row.get("conversations")
             domain = row.get("domain", "all")
-            text = processor.apply_chat_template(msgs, tokenize=False)
-            enc = processor.tokenizer(
-                text,
-                max_length=MAX_LEN,
-                truncation=True,
-                add_special_tokens=False,
-                return_tensors="pt",
-            )
-            batches.append((domain, enc["input_ids"]))
+            batches.append((domain, encode_probe_messages(processor, msgs, MAX_LEN)))
             if limit and len(batches) >= limit:
                 break
     return batches
@@ -492,9 +541,6 @@ def encode_image_row(
             ],
         }
     ]
-    prefix = processor.apply_chat_template(
-        messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
-    )
     kwargs = dict(
         images=[image],
         return_tensors="pt",
@@ -502,8 +548,19 @@ def encode_image_row(
         min_pixels=128 * 128,
         max_pixels=max_pixels,
     )
-    prompt = processor(text=[prefix], **kwargs)
-    full = processor(text=[prefix + row["answer"]], **kwargs)
+    if _has_native_qwen4_encoder(processor):
+        prefix_ids = processor.apply_chat_template(
+            messages, tokenize=True, add_generation_prompt=True, enable_thinking=False
+        )
+        answer_ids = processor.tokenizer.encode(row["answer"], allow_special_tokens=False)
+        prompt = processor(input_ids=prefix_ids, **kwargs)
+        full = processor(input_ids=prefix_ids + answer_ids, **kwargs)
+    else:
+        prefix = processor.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
+        )
+        prompt = processor(text=[prefix], **kwargs)
+        full = processor(text=[prefix + row["answer"]], **kwargs)
     count = prompt["input_ids"].shape[1]
     if not torch.equal(full["input_ids"][:, :count], prompt["input_ids"]):
         raise ValueError("answer changed prefix tokenization")

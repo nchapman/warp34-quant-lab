@@ -1,0 +1,37 @@
+{
+  "model": "qwen4-35b",
+  "base_snapshot": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+  "group_size": 64,
+  "hadamard_block_size": 64,
+  "actorder": "static",
+  "dampening_frac": 0.01,
+  "ple_group_size": 32,
+  "ple_cd_passes": 1,
+  "quantize_mtp": true,
+  "quantize_vision": true,
+  "component_quant_mode": "gptq",
+  "shard_counts": {
+    "stripped_transform_weights": 0,
+    "mtp_quantized": 775,
+    "mtp_fc_w8": 0,
+    "lm_head_w8": 1,
+    "vision_quantized": 110,
+    "vision_fc2_channel": 27,
+    "ple_shards_quantized": 128,
+    "text_attn_quantized": 130,
+    "text_shared_experts_quantized": 120,
+    "text_experts_quantized": 30720
+  },
+  "calib": "data/calib-cascade-v1.jsonl",
+  "num_samples": 999,
+  "max_seq_length": 4096,
+  "quant_wall_s": 2395.62,
+  "template_sha": "33d8fe1cbc49b3320af4afe54b00b9cb14dbf26745e2284fa601bbf46eb958e0",
+  "native_encoder_sha256": {
+    "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7",
+    "processing_qwen4.py": "8dc71255f89c3011b1b5ff58fc273b924c758a7cc08b80655a319d41b582bef8",
+    "tokenization_qwen4.py": "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18",
+    "tiktoken.model": "0962a705e31bbe4a227efd28017240ad97378a5aeb16ea0fa0b818048dda7315"
+  },
+  "template_path": "tokenizer-compat/chat_template.jinja"
+}

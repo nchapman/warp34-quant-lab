@@ -169,6 +169,32 @@ MODELS: dict[str, dict[str, Any]] = {
         },
         "quant_repo": "nchapman/Qwen3.8-Flash-Next-W4A16-HGPTQ",
     },
+    "qwen4-35b": {
+        "hub": "Qwen/Qwen4-35B-A3B",
+        "hub_revision": "c06f0c19d9411aba77f8d5948f69ae825c7161cb",
+        "generation": "4",
+        "arch": "qwen4_moe",
+        "num_hidden_layers": 40,
+        "hidden_size": 2048,
+        "num_attention_heads": 16,
+        "num_key_value_heads": 2,
+        "head_dim": 256,
+        "num_experts": 256,
+        "num_experts_per_tok": 8,
+        "moe_intermediate_size": 512,
+        "shared_expert_intermediate_size": 512,
+        "ple_layer_ids": [2],
+        "vocab_size": 248320,
+        "vision_tower": True,
+        "mtp_num_hidden_layers": 1,
+        "quant_recipe": {
+            "ple_group_size": 32,
+            "ple_cd_passes": 1,
+        },
+        "native_qwen4_processor": True,
+        "license_files": ["LICENSE"],
+        "quant_repo": "nchapman/Qwen4-35B-A3B-W4A16-HGPTQ",
+    },
     "9b-ornith": {
         "hub": "ornith-ai/Ornith-1.5-9B",
         "generation": "ornith-1.5",
@@ -840,6 +866,10 @@ def model_class(hub_id: str):
         from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpForConditionalGeneration
 
         return Qwen4ExpForConditionalGeneration
+    if model_type == "qwen4_moe":
+        from transformers.models.qwen4_moe.modeling_qwen4_moe import Qwen4MoeForConditionalGeneration
+
+        return Qwen4MoeForConditionalGeneration
     raise ValueError(f"unsupported model_type {model_type!r} for {hub_id}")
 
 

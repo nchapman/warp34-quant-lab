@@ -198,6 +198,7 @@ class TestQwen38FlashNextQuant(unittest.TestCase):
         self.assertTrue(torch.equal(ref_out, gathered_out))
 
     def test_qsa_attention_fast_matches_indexed_attention(self):
+        from transformers.masking_utils import create_compression_mask
         from transformers.models.qwen4_exp.modeling_qwen4_exp import (
             Qwen4ExpTextAttention,
             Qwen4ExpTextRotaryEmbedding,
@@ -210,7 +211,8 @@ class TestQwen38FlashNextQuant(unittest.TestCase):
         x = torch.randn(1, 12, cfg.text_config.hidden_size, dtype=torch.bfloat16)
         pos_ids = torch.arange(12).view(1, 1, -1).expand(3, 1, -1)
         pos_emb = rotary(x, pos_ids)
-        causal = torch.tril(torch.ones((1, 1, 12, 12), dtype=torch.bool))
+        # The QSA indexer consumes cumulative valid-token counts, not a bool causal mask
+        causal = create_compression_mask(cfg.text_config, x, None)
 
         ref_out, _ = attn(x, pos_emb, attention_mask=causal)
         fast_out = _forward_qsa_attention_fast(attn, x, pos_emb)
@@ -224,7 +226,7 @@ class TestQwen38FlashNextQuant(unittest.TestCase):
         x_long = torch.randn(1, 11, cfg_long.text_config.hidden_size, dtype=torch.bfloat16)
         pos_ids_long = torch.arange(11).view(1, 1, -1).expand(3, 1, -1)
         pos_emb_long = rotary(x_long, pos_ids_long)
-        causal_long = torch.tril(torch.ones((1, 1, 11, 11), dtype=torch.bool))
+        causal_long = create_compression_mask(cfg_long.text_config, x_long, None)
         ref_long, _ = attn_long(x_long, pos_emb_long, attention_mask=causal_long)
         fast_long = _forward_qsa_attention_fast(attn_long, x_long, pos_emb_long)
         self.assertEqual((ref_long - fast_long).abs().max().item(), 0.0)
@@ -1034,6 +1036,151 @@ class TestQwen38FlashNextQuant(unittest.TestCase):
             )
             rco_logits = rco_head(rco_final[0])
             self.assertTrue(torch.isfinite(rco_logits).all())
+
+
+class TestQwen4MoeSupport(unittest.TestCase):
+    """Qwen4-35B-A3B (qwen4_moe) rides the Qwen4Exp streaming pipeline with its native config."""
+
+    def test_models_registry_and_streaming_dispatch_contract(self):
+        hub_id, info = resolve("qwen4-35b")
+        self.assertEqual(hub_id, "Qwen/Qwen4-35B-A3B")
+        self.assertEqual(info["arch"], "qwen4_moe")
+        self.assertEqual(info["num_experts"], 256)
+        self.assertEqual(info["num_experts_per_tok"], 8)
+        self.assertEqual(info["ple_layer_ids"], [2])
+        self.assertTrue(info["vision_tower"])
+        self.assertEqual(info["mtp_num_hidden_layers"], 1)
+        recipe = quant_recipe(info)
+        self.assertEqual(recipe["group_size"], 64)
+        self.assertEqual(recipe["hadamard_block_size"], 64)
+        self.assertEqual(recipe["ple_group_size"], 32)
+        self.assertEqual(recipe["ple_cd_passes"], 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "config.json").write_text(json.dumps({"model_type": "qwen4_moe"}))
+            cls = model_class(str(p))
+            self.assertEqual(cls.__name__, "Qwen4MoeForConditionalGeneration")
+            # hadamard_gptq dispatches to streaming_moe on this prefix
+            self.assertTrue(cls.__name__.startswith(("Qwen4Exp", "Qwen4Moe")))
+
+    def test_calibration_and_probe_use_native_token_ids(self):
+        from types import SimpleNamespace
+
+        from warp_quant.data import encode_probe_messages, get_calibration_dataset
+
+        calls = []
+
+        class Qwen4Tokenizer:
+            def apply_chat_template(self, conversation, *, tokenize, add_generation_prompt, **kwargs):
+                if conversation[0]["role"] == "invalid":
+                    raise ValueError("unsupported role")
+                calls.append((conversation, tokenize, add_generation_prompt, kwargs))
+                return [11, 12, 13, 14, 15]
+
+        processor = SimpleNamespace(tokenizer=Qwen4Tokenizer())
+        messages = [
+            {"role": "user", "content": "literal <think>"},
+            {"role": "assistant", "content": "<think>why</think>yes"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "rows.jsonl"
+            source.write_text(
+                json.dumps({"messages": [{"role": "invalid", "content": "bad"}]})
+                + "\n"
+                + json.dumps({"messages": messages, "thinking_mode": "off"})
+                + "\n"
+            )
+            rows = get_calibration_dataset(processor, source, 2, 3, window="tail")
+            self.assertEqual(len(rows), 1)
+            row = rows[0]
+        self.assertEqual(row, {"input_ids": [13, 14, 15], "attention_mask": [1, 1, 1]})
+        self.assertEqual(encode_probe_messages(processor, messages, 3).tolist(), [[11, 12, 13]])
+        self.assertEqual(calls[0][3]["reasoning_effort"], "off")
+        for prepared, tokenize, generation_prompt, _ in calls:
+            self.assertTrue(tokenize)
+            self.assertFalse(generation_prompt)
+            self.assertEqual(prepared[0], messages[0])
+            self.assertEqual(prepared[1], {"role": "assistant", "content": "yes", "reasoning_content": "why"})
+
+    def test_native_config_selection_and_full_attention_normalization(self):
+        from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpConfig
+        from transformers.models.qwen4_moe.configuration_qwen4_moe import Qwen4MoeConfig
+
+        from warp_quant.streaming_moe import _moe_base_config_from_dict
+
+        raw = _make_tiny_qwen4_exp_config().to_dict()
+        self.assertIsInstance(_moe_base_config_from_dict(raw), Qwen4ExpConfig)
+
+        raw["model_type"] = "qwen4_moe"
+        raw["architectures"] = ["Qwen4MoeForConditionalGeneration"]
+        raw["text_config"]["model_type"] = "qwen4_moe_text"
+        # Qwen4-35B ships full_attention labels; the indexer makes them indexed_attention
+        raw["text_config"]["layer_types"] = ["full_attention", "linear_attention"]
+        raw["text_config"]["mtp_num_hidden_layers"] = 1
+        raw["text_config"]["mtp"] = {"num_hidden_layers": 1, "layer_types": ["full_attention"]}
+        cfg = _moe_base_config_from_dict(raw)
+        self.assertIsInstance(cfg, Qwen4MoeConfig)
+        self.assertEqual(cfg.text_config.layer_types, ["indexed_attention", "linear_attention"])
+        self.assertEqual(cfg.text_config.num_mtp_layers, 1)
+        self.assertEqual(cfg.text_config.mtp_layer_types, ["indexed_attention"])
+
+    def test_lightweight_layers_mtp_layout_and_quant_config_preservation(self):
+        from warp_quant.streaming_moe import _moe_base_config_from_dict
+
+        raw = _make_tiny_qwen4_exp_config().to_dict()
+        raw["model_type"] = "qwen4_moe"
+        raw["architectures"] = ["Qwen4MoeForConditionalGeneration"]
+        raw["text_config"]["model_type"] = "qwen4_moe_text"
+        raw["text_config"]["layer_types"] = ["full_attention", "linear_attention"]
+        cfg = _moe_base_config_from_dict(raw)
+        device = torch.device("cpu")
+
+        layer0 = _build_lightweight_decoder_layer(cfg.text_config, 0, device)
+        layer1 = _build_lightweight_decoder_layer(cfg.text_config, 1, device)
+        self.assertTrue(hasattr(layer0, "self_attn"))
+        self.assertIsNotNone(getattr(layer0.self_attn, "indexer", None))
+        self.assertTrue(hasattr(layer1, "linear_attn"))
+        for layer in (layer0, layer1):
+            self.assertTrue(hasattr(layer, "attn_hyper_connection"))
+            self.assertTrue(hasattr(layer, "mlp_hyper_connection"))
+
+        # MTP module must expose exactly the checkpoint's mtp.* parameter layout
+        mtp = Qwen4ExpMultiTokenPredictor(cfg.text_config, device)
+        mtp_params = {n for n, _ in mtp.named_parameters()}
+        for expected in (
+            "fc_embedding.weight",
+            "fc_hidden.weight",
+            "pre_fc_norm_embedding.weight",
+            "pre_fc_norm_hidden.weight",
+            "layers.0.self_attn.indexer.index_qk_proj.weight",
+            "layers.0.mlp.experts.gate_up_proj",
+            "hyper_connection_mixer.hc_norm.weight",
+        ):
+            self.assertIn(expected, mtp_params)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            _write_qwen4_exp_quant_config(
+                out,
+                raw,
+                group_size=32,
+                actorder="static",
+                hadamard_block_size=32,
+                quantize_mtp=True,
+                quantize_vision=False,
+                vision_fc2_channel=False,
+                ple_group_size=16,
+                ple_cd_passes=1,
+            )
+            written = json.loads((out / "config.json").read_text())
+            self.assertEqual(written["model_type"], "qwen4_moe")
+            self.assertEqual(written["architectures"], ["Qwen4MoeForConditionalGeneration"])
+            self.assertEqual(written["text_config"]["model_type"], "qwen4_moe_text")
+            ignore = written["quantization_config"]["ignore"]
+            self.assertIn("re:.*self_attn\\.indexer\\..*", ignore)
+            self.assertIn("re:.*hyper_connection.*", ignore)
+            self.assertIn("re:.*mtp\\.fc_.*", ignore)
 
 
 if __name__ == "__main__":

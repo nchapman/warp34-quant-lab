@@ -115,6 +115,37 @@ def _is_qwen35_moe_config_dict(cfg_dict: dict[str, Any]) -> bool:
     return "qwen3_5_moe" in mt or "qwen3_5_moe" in t_mt
 
 
+def _load_moe_processor(base_dir: Path, model_type: str, info: dict):
+    from warp_quant.data import _has_native_qwen4_encoder
+
+    native = bool(info.get("native_qwen4_processor"))
+    if model_type == "qwen4_moe" and not native:
+        raise ValueError("Use --model qwen4-35b for Qwen4's pinned Python chat encoder")
+    processor = AutoProcessor.from_pretrained(str(base_dir), trust_remote_code=native)
+    if native and not _has_native_qwen4_encoder(processor):
+        raise ValueError("The pinned Qwen4 snapshot did not load its native tokenizer")
+    return processor
+
+
+def _moe_base_config_from_dict(raw_cfg: dict[str, Any]):
+    """Build the native config class for qwen3_5_moe / qwen4_moe / qwen4_exp base checkpoints.
+
+    Qwen4Moe modeling is a pass-through subclass of Qwen4Exp, but its config adds indexer
+    defaults and MTP backward-compatibility plumbing, so use the native class when present.
+    """
+    if _is_qwen35_moe_config_dict(raw_cfg):
+        from transformers.models.qwen3_5_moe.configuration_qwen3_5_moe import Qwen3_5MoeConfig
+
+        return Qwen3_5MoeConfig.from_dict(raw_cfg)
+    if raw_cfg.get("model_type") == "qwen4_moe":
+        from transformers.models.qwen4_moe.configuration_qwen4_moe import Qwen4MoeConfig
+
+        return Qwen4MoeConfig.from_dict(raw_cfg)
+    from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpConfig
+
+    return Qwen4ExpConfig.from_dict(raw_cfg)
+
+
 def _ensure_qwen4_exp_device_kernels(text_config, device: torch.device) -> None:
     """Configure Qwen4Exp or Qwen3_5Moe GDN and MoE kernels for CUDA or CPU execution."""
     if _is_qwen35_moe_text_config(text_config):
@@ -954,7 +985,7 @@ def forward_ple_with_precomputed_embeds(
 
         gated_value = apply_mask_to_padding_states(gated_value, conv_mask)
         gated_value_normed = apply_mask_to_padding_states(gated_value_normed, conv_mask)
-    output = gated_value + ple_layer._short_conv(gated_value_normed, past_key_values=None)
+    output = gated_value + ple_layer._short_conv(gated_value_normed, cache=None)
     return output
 
 
@@ -1560,7 +1591,8 @@ def _compute_vectorized_causal_qsa_mask(
     dev = hidden_states.device
     r_comp = indexer.compress_ratio
     d_idx = indexer.index_head_dim
-    b_topk = indexer.block_topk
+    # block_topk was removed upstream; the indexer now derives it as token_budget // compress_ratio
+    b_topk = indexer.token_budget // indexer.compress_ratio
 
     full_cos, full_sin = position_embeddings
     current_cos, current_sin = full_cos[:, -seq_len:, :], full_sin[:, -seq_len:, :]
@@ -1669,7 +1701,7 @@ def _forward_qsa_attention_fast(
         attn_output = attn_output * torch.sigmoid(gate)
         return attn.o_proj(attn_output)
 
-    out, _ = attn(hidden_states, position_embeddings, attention_mask=attention_mask, past_key_values=None)
+    out, _ = attn(hidden_states, position_embeddings, attention_mask=attention_mask, cache=None)
     return out
 
 
@@ -2868,7 +2900,6 @@ def _load_top_level_module_tensors(
 def run_quantize_qwen4_exp(args: argparse.Namespace) -> None:
     """Execute full-model streaming W4A16-HGPTQ + 4-bit Custom-LUT4 PLE quantization for Qwen4Exp."""
     from llmcompressor.utils.dev import skip_weights_initialize
-    from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpConfig
     from transformers.models.qwen4_exp.modeling_qwen4_exp import (
         Qwen4ExpTextRotaryEmbedding,
         Qwen4ExpVisionModel,
@@ -2944,12 +2975,12 @@ def run_quantize_qwen4_exp(args: argparse.Namespace) -> None:
 
         cfg = Qwen3_5MoeConfig.from_dict(raw_base_cfg)
     else:
-        cfg = Qwen4ExpConfig.from_dict(raw_base_cfg)
+        cfg = _moe_base_config_from_dict(raw_base_cfg)
         RotaryCls = Qwen4ExpTextRotaryEmbedding
         VisionCls = Qwen4ExpVisionModel
 
     _ensure_qwen4_exp_device_kernels(cfg.text_config, device)
-    processor = AutoProcessor.from_pretrained(str(base_dir))
+    processor = _load_moe_processor(base_dir, cfg.model_type, info)
     shard_map, _ = _load_shard_map(base_dir)
     reuse_ple_vision_dir = (
         Path(args.reuse_ple_vision_from).resolve() if getattr(args, "reuse_ple_vision_from", None) else None
@@ -3702,8 +3733,38 @@ def run_quantize_qwen4_exp(args: argparse.Namespace) -> None:
 
     gc = build_generation_config(processor, info, str(base_dir), {})
     (output_dir / "generation_config.json").write_text(json.dumps(gc, indent=2) + "\n")
-    tpl_sha = stamp_release_template(str(output_dir))
-    check_template_renders(str(output_dir))
+    if info.get("native_qwen4_processor"):
+        import shutil
+
+        # The Python encoder is the native protocol. The upstream Jinja variant is
+        # optional and must not replace it or be stamped with Qwen3 auto_map hooks.
+        shutil.copytree(base_dir / "tokenizer-compat", output_dir / "tokenizer-compat")
+        shipped = AutoProcessor.from_pretrained(
+            str(output_dir), trust_remote_code=True, local_files_only=True
+        )
+        messages = [{"role": "user", "content": "ping <think>"}]
+        if shipped.apply_chat_template(messages, tokenize=True) != processor.apply_chat_template(
+            messages, tokenize=True
+        ):
+            raise RuntimeError("Qwen4 chat encoding changed after processor export")
+        native_assets = (
+            "encoding_qwen4.py",
+            "processing_qwen4.py",
+            "tokenization_qwen4.py",
+            "tiktoken.model",
+        )
+        encoder_hashes = {
+            name: hashlib.sha256((output_dir / name).read_bytes()).hexdigest() for name in native_assets
+        }
+        for name, digest in encoder_hashes.items():
+            if digest != hashlib.sha256((base_dir / name).read_bytes()).hexdigest():
+                raise RuntimeError(f"Exported Qwen4 encoder asset differs from base snapshot: {name}")
+        tpl_sha = hashlib.sha256(
+            (output_dir / "tokenizer-compat/chat_template.jinja").read_bytes()
+        ).hexdigest()
+    else:
+        tpl_sha = stamp_release_template(str(output_dir))
+        check_template_renders(str(output_dir))
     ensure_license_files(str(output_dir), str(base_dir), info.get("license_files"))
 
     receipt = {
@@ -3724,6 +3785,11 @@ def run_quantize_qwen4_exp(args: argparse.Namespace) -> None:
         "max_seq_length": max_seq_length,
         "quant_wall_s": quant_wall_s,
         "template_sha": tpl_sha,
+        **(
+            {"native_encoder_sha256": encoder_hashes, "template_path": "tokenizer-compat/chat_template.jinja"}
+            if info.get("native_qwen4_processor")
+            else {}
+        ),
     }
     (output_dir / "rot_receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     log_event("ROT_QUANT_DONE", **receipt)
@@ -4168,13 +4234,12 @@ def _stream_forward_qwen4_exp_states(
 @torch.no_grad()
 def run_probe_qwen4_exp(args: argparse.Namespace) -> None:
     """Single-pass streaming fidelity probe for Qwen4Exp (text KL/PPL + MTP + Vision)."""
-    from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpConfig
-
     from warp_quant.data import (
         CHUNK,
         WEIGHTED_KL_PROTOCOL,
         aggregate_weighted_kl,
         compare_logits,
+        encode_probe_messages,
         load_batches,
         select_text_rows,
         summarize,
@@ -4205,9 +4270,9 @@ def run_probe_qwen4_exp(args: argparse.Namespace) -> None:
 
         cfg = Qwen3_5MoeConfig.from_dict(raw_base_cfg)
     else:
-        cfg = Qwen4ExpConfig.from_dict(raw_base_cfg)
+        cfg = _moe_base_config_from_dict(raw_base_cfg)
     _ensure_qwen4_exp_device_kernels(cfg.text_config, device)
-    processor = AutoProcessor.from_pretrained(str(base_dir))
+    processor = _load_moe_processor(base_dir, cfg.model_type, info)
 
     # ------------------------------------------------------------------
     # 1. Prepare all evaluation sequences up front so we stream base_dir ONCE and quant_dir ONCE
@@ -4253,10 +4318,7 @@ def run_probe_qwen4_exp(args: argparse.Namespace) -> None:
         mtp_b_start = len(base_ids_all)
         mtp_q_start = len(quant_ids_all)
         for _, _domain, messages in selected:
-            text = processor.apply_chat_template(messages, tokenize=False)
-            ids = processor.tokenizer(
-                text, add_special_tokens=False, truncation=True, max_length=512, return_tensors="pt"
-            )["input_ids"]
+            ids = encode_probe_messages(processor, messages, 512)
             if ids.shape[1] >= 4:
                 mtp_ids_list.append(ids)
                 base_ids_all.append(ids)
@@ -5034,13 +5096,12 @@ def run_moe_rco_search_and_qat(
         cfg = Qwen3_5MoeConfig.from_dict(raw_base_cfg)
         RotaryCls = Qwen3_5MoeTextRotaryEmbedding
     else:
-        from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpConfig
         from transformers.models.qwen4_exp.modeling_qwen4_exp import (
             Qwen4ExpTextGatedResidual,
             Qwen4ExpTextRotaryEmbedding,
         )
 
-        cfg = Qwen4ExpConfig.from_dict(raw_base_cfg)
+        cfg = _moe_base_config_from_dict(raw_base_cfg)
         RotaryCls = Qwen4ExpTextRotaryEmbedding
 
     _ensure_qwen4_exp_device_kernels(cfg.text_config, device)
