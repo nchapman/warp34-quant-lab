@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+import pytest
 import torch
 
 from warp_quant.dflash2 import (
@@ -77,6 +78,46 @@ def test_dflash2_grouped_conv_identity_and_model_forward():
     assert th.shape == (1, 12, 192)
     out = model(th, torch.randn(1, 8, 64))
     assert out.shape == (1, 8, 64)
+
+
+def test_extract_target_features_averages_hyper_connection_streams():
+    """DFlash2 drafters read the HC stream mean of each completed block, not the raw stack.
+
+    Qwen4Exp / Qwen4Moe carry hc_count residual streams (HC outer, HS inner). Without
+    the reduction the fused `fc` input would be hc_count times too wide.
+    """
+    torch.manual_seed(0)
+    hc_count, hidden_size, seq = 4, 8, 5
+    sources = [1, 3]
+    # hidden_states[0] is the embedding boundary; block i lives at index i + 1.
+    hs = tuple(torch.randn(1, seq, hc_count * hidden_size) for _ in range(5))
+
+    th = extract_target_features(hs, sources, hc_count=hc_count, hidden_size=hidden_size)
+
+    assert th.shape == (1, seq, len(sources) * hidden_size)
+    for slot, block in enumerate(sources):
+        want = hs[block + 1].unflatten(-1, (hc_count, hidden_size)).float().mean(dim=-2)
+        got = th[..., slot * hidden_size : (slot + 1) * hidden_size].float()
+        torch.testing.assert_close(got, want, rtol=1e-2, atol=1e-2)
+
+
+def test_extract_target_features_hc_geometry_is_validated_and_final_postnorm_not_reduced():
+    hc_count, hidden_size, seq = 4, 8, 3
+    hs = tuple(torch.randn(1, seq, hc_count * hidden_size) for _ in range(3))
+    hs = (*hs, torch.randn(1, seq, hidden_size))  # final_postnorm is already combined
+
+    th = extract_target_features(hs, [0, "final_postnorm"], hc_count=hc_count, hidden_size=hidden_size)
+    assert th.shape == (1, seq, 2 * hidden_size)
+    torch.testing.assert_close(th[..., hidden_size:].float(), hs[-1].float())
+
+    with pytest.raises(ValueError, match="hidden_size is required"):
+        extract_target_features(hs, [0], hc_count=hc_count)
+    with pytest.raises(ValueError, match="hc_count\\*hidden_size"):
+        extract_target_features(hs, [0], hc_count=hc_count, hidden_size=hidden_size + 1)
+
+    # Non-hyper-connected targets keep the plain concatenation behaviour.
+    plain = tuple(torch.randn(1, seq, hidden_size) for _ in range(4))
+    assert extract_target_features(plain, [0, 1]).shape == (1, seq, 2 * hidden_size)
 
 
 def test_dflash2_dequantize_hadamard_roundtrip():

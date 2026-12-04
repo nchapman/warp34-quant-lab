@@ -400,6 +400,18 @@ def build_parser() -> argparse.ArgumentParser:
     df.add_argument("--dampening-frac", type=float, default=0.01)
     df.add_argument("--keep-fc-bf16", action="store_true", help="Keep fc.weight in BF16 instead of W8_g64")
 
+    dp = sub.add_parser(
+        "probe-dflash2",
+        help="Probe BF16 vs quantized DFlash2 draft fidelity on live target hidden states",
+    )
+    dp.add_argument("--draft-model", required=True, help="HF repo or local path to DFlash2 BF16 checkpoint")
+    dp.add_argument("--target-model", required=True, help="Model key, HF repo, or local path to target model")
+    dp.add_argument("--quant", required=True, help="Directory of the quantized DFlash2 checkpoint")
+    dp.add_argument("--probe", default="data/probe-v4.jsonl")
+    dp.add_argument("--limit", type=int, default=32)
+    dp.add_argument("--max-seq-length", type=int, default=1024)
+    dp.add_argument("--json-out", default=None, help="Write probe metrics JSON to this path")
+
     return parser
 
 
@@ -445,6 +457,10 @@ def main(argv: list[str] | None = None) -> None:
             from warp_quant.dflash2 import run_quantize_dflash2
 
             run_quantize_dflash2(args)
+        elif args.cmd == "probe-dflash2":
+            from warp_quant.dflash2 import run_probe_dflash2
+
+            run_probe_dflash2(args)
     except BaseException as exc:
         run_fail(error=str(exc))
         raise

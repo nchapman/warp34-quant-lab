@@ -276,18 +276,119 @@ class DFlash2DraftModel(nn.Module):
         return _rmsnorm(h, self.norm, self.rms_eps)
 
 
+def _load_target_processor(target_dir: Path, model_type: str):
+    """Load the target processor, honouring Qwen4's pinned Python chat encoder."""
+    from transformers import AutoProcessor
+
+    from warp_quant.data import _has_native_qwen4_encoder
+
+    fp_kw = _from_pretrained_kwargs(target_dir)
+    if model_type in ("qwen4_moe", "qwen4_exp"):
+        fp_kw = {**fp_kw, "trust_remote_code": True}
+    processor = AutoProcessor.from_pretrained(str(target_dir), **fp_kw)
+    if model_type == "qwen4_moe" and not _has_native_qwen4_encoder(processor):
+        raise ValueError("Qwen4 target did not load its pinned native tokenizer")
+    return processor
+
+
+def _stream_target_features(
+    target_dir: Path,
+    ctx_ids_list: list[torch.Tensor],
+    sources: list[int],
+    device: torch.device,
+) -> tuple[list[torch.Tensor], torch.Tensor, nn.Linear]:
+    """Capture DFlash2 target features by streaming the target layer-by-layer.
+
+    Qwen4-family targets store the PLE bank as `Custom-LUT4` (`weight_packed`/`weight_lut`),
+    which the generic compressed-tensors loader cannot materialize, and a full BF16
+    decompression of a 35B-A3B target does not fit alongside calibration. The streaming
+    walk holds one decoder layer at a time and gathers only the PLE rows it needs.
+
+    Returns per-sequence concatenated features (CPU), the target token embedding, and
+    the (dequantized) target `lm_head`.
+
+    Host RAM scales with `num_samples * max_seq_length * len(sources) * hidden_size * 2`
+    bytes (~2.7 GiB at 128 x 1024 x 5 x 2048); lower `--num-samples` or `--max-seq-length`
+    if that does not fit.
+    """
+    from transformers import AutoConfig
+
+    from warp_quant.streaming_moe import (
+        _load_shard_map,
+        _load_top_level_module_tensors,
+        _stream_forward_qwen4_exp_states,
+    )
+
+    cfg = AutoConfig.from_pretrained(str(target_dir), trust_remote_code=True)
+    text_cfg = getattr(cfg, "text_config", cfg)
+    if not ctx_ids_list:
+        raise ValueError(
+            "no target sequences survived length filtering; "
+            "check the calibration/probe file and --max-seq-length"
+        )
+    aux: dict[int, list[torch.Tensor]] = {}
+    _final, _pre_mixer, lm_head = _stream_forward_qwen4_exp_states(
+        Path(target_dir),
+        text_cfg,
+        ctx_ids_list,
+        device,
+        aux_layer_ids=list(sources),
+        aux_out=aux,
+    )
+    missing = [s for s in sources if s not in aux]
+    if missing:
+        raise RuntimeError(f"streaming capture missed target layers {missing}")
+    feats = [torch.cat([aux[s][i] for s in sources], dim=-1) for i in range(len(ctx_ids_list))]
+    shard_map, _ = _load_shard_map(Path(target_dir))
+    embed_raw = _load_top_level_module_tensors(
+        Path(target_dir), shard_map, "model.language_model.embed_tokens."
+    )
+    embed_w = embed_raw["model.language_model.embed_tokens.weight"].to(device=device, dtype=torch.bfloat16)
+    del embed_raw
+    return feats, embed_w, lm_head
+
+
+def _target_hc_geometry(target_dir: Path) -> tuple[int, int | None]:
+    """Return `(hc_count, hidden_size)` of a target's text stack (1, None when not hyper-connected)."""
+    t_cfg = json.loads((Path(target_dir) / "config.json").read_text())
+    text_cfg = t_cfg.get("text_config") or t_cfg
+    hc = int(text_cfg.get("hc_count", 1) or 1)
+    return hc, int(text_cfg["hidden_size"]) if hc > 1 else None
+
+
 def extract_target_features(
     hidden_states: tuple[torch.Tensor, ...],
     sources: list[int | str],
+    *,
+    hc_count: int = 1,
+    hidden_size: int | None = None,
 ) -> torch.Tensor:
-    """Concatenate target virtual-layer hidden states per `target_feature_sources`."""
+    """Concatenate target virtual-layer hidden states per `target_feature_sources`.
+
+    Hyper-connected targets (`Qwen4Exp` / `Qwen4Moe`) carry `hc_count` residual streams
+    per position, laid out HC-outer / HS-inner. DFlash2 drafters are trained on the
+    *stream mean* of each completed zero-based block output, so reduce
+    `[..., hc_count * hidden_size] -> [..., hidden_size]` before concatenating.
+    `final_postnorm` is already stream-combined by the mixer and is never reduced.
+    """
     parts: list[torch.Tensor] = []
     for src in sources:
         if src == "final_postnorm":
             parts.append(hidden_states[-1])
-        else:
-            # hidden_states[0] is embed_tokens; hidden_states[idx + 1] is output of virtual layer idx
-            parts.append(hidden_states[int(src) + 1])
+            continue
+        # hidden_states[0] is embed_tokens; hidden_states[idx + 1] is output of virtual layer idx
+        h = hidden_states[int(src) + 1]
+        if hc_count > 1:
+            if hidden_size is None:
+                raise ValueError("hidden_size is required to reduce hyper-connection streams")
+            if h.shape[-1] != hc_count * hidden_size:
+                raise ValueError(
+                    f"target layer {src} hidden dim {h.shape[-1]} != hc_count*hidden_size "
+                    f"({hc_count}*{hidden_size}={hc_count * hidden_size})"
+                )
+            # Mean in FP32 (the streams are accumulated at high precision), then round back.
+            h = h.unflatten(-1, (hc_count, hidden_size)).float().mean(dim=-2).to(h.dtype)
+        parts.append(h)
     return torch.cat(parts, dim=-1)
 
 
@@ -325,13 +426,12 @@ def quantize_dflash2(
     """Quantize a DFlash2 draft checkpoint using real target hidden states."""
     from compressed_tensors.quantization import QuantizationArgs, QuantizationScheme
     from llmcompressor.modifiers.gptq.helpers import accumulate_hessian, make_empty_hessian
-    from transformers import AutoProcessor
 
     from warp_quant.data import get_calibration_dataset
 
     if output_dir.exists():
         raise ValueError(f"output_dir already exists: {output_dir}")
-    output_dir.mkdir(parents=True, exist_ok=False)
+    # Created only once calibration succeeds, so a failed run leaves no dir blocking a retry.
 
     cfg = json.loads((draft_dir / "config.json").read_text())
     draft = DFlash2DraftModel(cfg)
@@ -339,24 +439,51 @@ def quantize_dflash2(
     draft.eval()
 
     # Load target model (quantized or BF16) to generate authentic calibration hidden states
-    fp_kw = _from_pretrained_kwargs(target_dir)
-    processor = AutoProcessor.from_pretrained(str(target_dir), **fp_kw)
     t_cfg = json.loads((target_dir / "config.json").read_text())
-    if t_cfg.get("quantization_config"):
-        target = load_quant_model_with_transforms(target_dir, device=device)
-    else:
-        target = model_class(str(target_dir)).from_pretrained(
-            str(target_dir), dtype=torch.bfloat16, device_map={"": device}, **fp_kw
-        )
-    target.eval()
+    processor = _load_target_processor(target_dir, t_cfg.get("model_type", ""))
+    stream_target = t_cfg.get("model_type") in ("qwen4_moe", "qwen4_exp")
+    target = None
+    if not stream_target:
+        if t_cfg.get("quantization_config"):
+            target = load_quant_model_with_transforms(target_dir, device=device)
+        else:
+            target = model_class(str(target_dir)).from_pretrained(
+                str(target_dir),
+                dtype=torch.bfloat16,
+                device_map={"": device},
+                **_from_pretrained_kwargs(target_dir),
+            )
+        target.eval()
 
     # Collect calibration token sequences via canonical warp_quant.data loader
     ds = get_calibration_dataset(
         processor, str(calib_path), num_samples=num_samples, max_seq_length=max_seq_length
     )
-    embed_layer = target.model.language_model.embed_tokens
     mask_id = draft.mask_token_id
     block_size = draft.block_size
+    target_hc_count, target_hidden_size = _target_hc_geometry(target_dir)
+
+    ctx_rows: list[torch.Tensor] = []
+    for row in ds:
+        ids = torch.tensor(row["input_ids"], dtype=torch.long)
+        if ids.ndim == 1:
+            ids = ids.unsqueeze(0)
+        if ids.shape[1] < block_size + 4:
+            continue
+        ctx_rows.append(ids[:, :-block_size])
+
+    dev = torch.device(device)
+    stream_feats: list[torch.Tensor] | None = None
+    embed_w: torch.Tensor | None = None
+    if stream_target:
+        srcs = draft.target_feature_sources
+        if any(not isinstance(s, int) for s in srcs):
+            raise ValueError(f"streaming target capture requires integer layer sources, got {srcs}")
+        log_event("DFLASH2_TARGET_STREAM_START", target=str(target_dir), sequences=len(ctx_rows))
+        stream_feats, embed_w = _stream_target_features(target_dir, ctx_rows, list(srcs), dev)[:2]
+        embed_layer = None
+    else:
+        embed_layer = target.model.language_model.embed_tokens
 
     # Identify all target Linear modules in DFlash2
     w4_mods: dict[str, nn.Linear] = {}
@@ -391,25 +518,34 @@ def quantize_dflash2(
 
         hooks.append(mod.register_forward_pre_hook(_make_hook(name, mod, had_b)))
 
-    log_event("DFLASH2_CALIB_START", samples=len(ds), w4_modules=len(w4_mods), fc_w8=quantize_fc_w8)
+    log_event(
+        "DFLASH2_CALIB_START",
+        samples=len(ctx_rows),
+        w4_modules=len(w4_mods),
+        fc_w8=quantize_fc_w8,
+        streamed_target=stream_target,
+    )
     used_samples = 0
     try:
         with torch.no_grad():
-            for row in ds:
-                ids = torch.tensor(row["input_ids"], dtype=torch.long, device=device)
-                if ids.ndim == 1:
-                    ids = ids.unsqueeze(0)
-                if ids.shape[1] < block_size + 4:
-                    continue
-                ctx_ids = ids[:, :-block_size]
+            for i, ctx_ids_cpu in enumerate(ctx_rows):
+                ctx_ids = ctx_ids_cpu.to(dev)
                 anchor_id = ctx_ids[:, -1:]
-                out = target.model.language_model(
-                    input_ids=ctx_ids, use_cache=False, output_hidden_states=True
-                )
-                th = extract_target_features(out.hidden_states, draft.target_feature_sources)
-                noise_ids = torch.full((1, block_size), mask_id, device=device, dtype=torch.long)
+                if stream_feats is not None:
+                    th = stream_feats[i].to(dev)
+                else:
+                    out = target.model.language_model(
+                        input_ids=ctx_ids, use_cache=False, output_hidden_states=True
+                    )
+                    th = extract_target_features(
+                        out.hidden_states,
+                        draft.target_feature_sources,
+                        hc_count=target_hc_count,
+                        hidden_size=target_hidden_size,
+                    )
+                noise_ids = torch.full((1, block_size), mask_id, device=dev, dtype=torch.long)
                 noise_ids[:, 0] = anchor_id[:, 0]
-                noise_emb = embed_layer(noise_ids)
+                noise_emb = F.embedding(noise_ids, embed_w) if embed_w is not None else embed_layer(noise_ids)
                 _ = draft(th, noise_emb)
                 used_samples += 1
     finally:
@@ -422,7 +558,7 @@ def quantize_dflash2(
         )
 
     # Release target from VRAM before GPTQ packing
-    del target
+    del target, stream_feats, embed_w
     torch.cuda.empty_cache()
 
     raw_weights = load_file(str(draft_dir / "model.safetensors"), device="cpu")
@@ -469,6 +605,7 @@ def quantize_dflash2(
                 continue
         out_tensors[k] = v
 
+    output_dir.mkdir(parents=True, exist_ok=False)
     save_file(out_tensors, str(output_dir / "model.safetensors"))
 
     # Stamp compressed-tensors quantization_config into config.json
@@ -569,8 +706,6 @@ def probe_dflash2(
     device: str = "cuda:0",
 ) -> dict[str, float]:
     """Compare BF16 vs quantized DFlash2 draft outputs on real target hidden states."""
-    from transformers import AutoProcessor
-
     from warp_quant.data import load_batches
 
     cfg = json.loads((bf16_draft_dir / "config.json").read_text())
@@ -621,20 +756,50 @@ def probe_dflash2(
     q_draft.load_state_dict(deq_sd, strict=True)
     q_draft.to(device=device, dtype=torch.bfloat16).eval()
 
-    fp_kw = _from_pretrained_kwargs(target_dir)
-    processor = AutoProcessor.from_pretrained(str(target_dir), **fp_kw)
     t_cfg = json.loads((target_dir / "config.json").read_text())
-    if t_cfg.get("quantization_config"):
-        target = load_quant_model_with_transforms(target_dir, device=device)
-    else:
-        target = model_class(str(target_dir)).from_pretrained(
-            str(target_dir), dtype=torch.bfloat16, device_map={"": device}, **fp_kw
-        )
-    target.eval()
+    processor = _load_target_processor(target_dir, t_cfg.get("model_type", ""))
+    stream_target = t_cfg.get("model_type") in ("qwen4_moe", "qwen4_exp")
+    target = None
+    if not stream_target:
+        if t_cfg.get("quantization_config"):
+            target = load_quant_model_with_transforms(target_dir, device=device)
+        else:
+            target = model_class(str(target_dir)).from_pretrained(
+                str(target_dir),
+                dtype=torch.bfloat16,
+                device_map={"": device},
+                **_from_pretrained_kwargs(target_dir),
+            )
+    if target is not None:
+        target.eval()
 
-    embed_layer = target.model.language_model.embed_tokens
-    lm_head = target.lm_head
     batches = load_batches(processor, str(probe_path), limit=limit)
+    probe_rows: list[torch.Tensor] = []
+    for _dom, ids_cpu in batches:
+        ids = ids_cpu[:, :max_seq_length]
+        if ids.shape[1] < bf16_draft.block_size + 4:
+            continue
+        probe_rows.append(ids[:, : -bf16_draft.block_size])
+
+    if not probe_rows:
+        raise ValueError(
+            f"no probe sequences survived length filtering; check {probe_path} and --max-seq-length"
+        )
+
+    dev = torch.device(device)
+    stream_feats: list[torch.Tensor] | None = None
+    embed_w: torch.Tensor | None = None
+    if stream_target:
+        srcs = bf16_draft.target_feature_sources
+        if any(not isinstance(s, int) for s in srcs):
+            raise ValueError(f"streaming target capture requires integer layer sources, got {srcs}")
+        log_event("DFLASH2_PROBE_TARGET_STREAM_START", sequences=len(probe_rows))
+        stream_feats, embed_w, lm_head = _stream_target_features(target_dir, probe_rows, list(srcs), dev)
+        embed_layer = None
+    else:
+        embed_layer = target.model.language_model.embed_tokens
+        lm_head = target.lm_head
+    target_hc_count, target_hidden_size = _target_hc_geometry(target_dir)
 
     cos_vals: list[float] = []
     kl_vals: list[float] = []
@@ -642,18 +807,23 @@ def probe_dflash2(
     top16_overlap: list[float] = []
     total_pos = 0
 
-    for _dom, ids_cpu in batches:
-        ids = ids_cpu[:, :max_seq_length].to(device)
-        if ids.shape[1] < bf16_draft.block_size + 4:
-            continue
-        ctx_ids = ids[:, : -bf16_draft.block_size]
-        out = target.model.language_model(input_ids=ctx_ids, use_cache=False, output_hidden_states=True)
-        th = extract_target_features(out.hidden_states, bf16_draft.target_feature_sources)
+    for i, ctx_ids_cpu in enumerate(probe_rows):
+        ctx_ids = ctx_ids_cpu.to(dev)
+        if stream_feats is not None:
+            th = stream_feats[i].to(dev)
+        else:
+            out = target.model.language_model(input_ids=ctx_ids, use_cache=False, output_hidden_states=True)
+            th = extract_target_features(
+                out.hidden_states,
+                bf16_draft.target_feature_sources,
+                hc_count=target_hc_count,
+                hidden_size=target_hidden_size,
+            )
         noise_ids = torch.full(
-            (1, bf16_draft.block_size), bf16_draft.mask_token_id, device=device, dtype=torch.long
+            (1, bf16_draft.block_size), bf16_draft.mask_token_id, device=dev, dtype=torch.long
         )
         noise_ids[:, 0] = ctx_ids[:, -1]
-        noise_emb = embed_layer(noise_ids)
+        noise_emb = F.embedding(noise_ids, embed_w) if embed_w is not None else embed_layer(noise_ids)
 
         h_ref = bf16_draft(th, noise_emb)
         h_q = q_draft(th, noise_emb)
@@ -712,3 +882,25 @@ def run_quantize_dflash2(args: argparse.Namespace) -> None:
         quantize_fc_w8=not args.keep_fc_bf16,
     )
     run_done(**receipt)
+
+
+def run_probe_dflash2(args: argparse.Namespace) -> None:
+    draft_id = args.draft_model
+    if not Path(draft_id).exists():
+        draft_id = resolve_snapshot(draft_id)
+    target_id, info = resolve(args.target_model)
+    if not Path(target_id).exists():
+        target_id = resolve_snapshot(target_id, revision=info.get("hub_revision"))
+    metrics = probe_dflash2(
+        bf16_draft_dir=Path(draft_id),
+        quant_draft_dir=Path(args.quant).resolve(),
+        target_dir=Path(target_id),
+        probe_path=Path(args.probe),
+        limit=args.limit,
+        max_seq_length=args.max_seq_length,
+    )
+    if args.json_out:
+        out = Path(args.json_out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(metrics, indent=2) + "\n")
+    run_done(**metrics)

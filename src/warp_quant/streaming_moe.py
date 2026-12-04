@@ -3949,6 +3949,31 @@ def _write_hot_expert_rankings(
 
 
 @torch.no_grad()
+def _capture_aux_features(
+    H_all: torch.Tensor,
+    seq_lens: list[int],
+    hc_count: int,
+    h_dim: int,
+    has_hc: bool,
+) -> list[torch.Tensor]:
+    """Snapshot per-sequence DFlash2 target features from a completed block's residual.
+
+    Hyper-connected targets carry `hc_count` streams (HC outer, HS inner); DFlash2 reads
+    their mean, averaged in FP32 then rounded back. The result is always an independent
+    CPU copy: `H_all` is reused and overwritten by every subsequent layer.
+    """
+    feats: list[torch.Tensor] = []
+    seq_cur = 0
+    for slen in seq_lens:
+        h_seq = H_all[seq_cur : seq_cur + slen]
+        if has_hc:
+            h_seq = h_seq.unflatten(-1, (hc_count, h_dim)).float().mean(dim=-2).to(H_all.dtype)
+        feats.append(h_seq.unsqueeze(0).cpu().clone())
+        seq_cur += slen
+    return feats
+
+
+@torch.no_grad()
 def _stream_forward_qwen4_exp_states(
     ckpt_dir: Path,
     text_config,
@@ -3959,6 +3984,8 @@ def _stream_forward_qwen4_exp_states(
     position_ids_override: list[torch.Tensor] | None = None,
     return_pre_mixer: bool = False,
     routing_stats_out: dict[str, dict[str, torch.Tensor]] | None = None,
+    aux_layer_ids: list[int] | None = None,
+    aux_out: dict[int, list[torch.Tensor]] | None = None,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor] | None, nn.Linear]:
     """Stream through a BF16 or quantized Qwen4Exp / Qwen3_5Moe checkpoint layer-by-layer and return final states + lm_head."""
     from llmcompressor.utils.dev import skip_weights_initialize
@@ -4147,6 +4174,8 @@ def _stream_forward_qwen4_exp_states(
                     H_all[s0:s1] = h_post_a + m_out
                 del h_post_a, m_in, m_out
             del attn_out_all, inj_w_all
+            if aux_out is not None and aux_layer_ids and l_idx in aux_layer_ids:
+                aux_out[l_idx] = _capture_aux_features(H_all, seq_lens, hc_count, h_dim, has_hc)
             if routing_stats_out is not None and str(l_idx) in routing_stats_out:
                 routing_stats_out[str(l_idx)]["counts"] = routing_stats_out[str(l_idx)]["counts"].cpu()
                 routing_stats_out[str(l_idx)]["weights"] = routing_stats_out[str(l_idx)]["weights"].cpu()

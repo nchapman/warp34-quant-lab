@@ -1183,5 +1183,54 @@ class TestQwen4MoeSupport(unittest.TestCase):
             self.assertIn("re:.*mtp\\.fc_.*", ignore)
 
 
+class TestCaptureAuxFeatures(unittest.TestCase):
+    """DFlash2 target-feature capture from the streaming layer walk."""
+
+    def test_hc_stream_mean_and_per_sequence_split(self):
+        from warp_quant.streaming_moe import _capture_aux_features
+
+        torch.manual_seed(0)
+        hc, h_dim, lens = 4, 8, [3, 2]
+        H_all = torch.randn(sum(lens), hc * h_dim, dtype=torch.bfloat16)
+
+        feats = _capture_aux_features(H_all, lens, hc, h_dim, True)
+
+        self.assertEqual([f.shape for f in feats], [(1, 3, h_dim), (1, 2, h_dim)])
+        want = H_all[:3].unflatten(-1, (hc, h_dim)).float().mean(dim=-2)
+        torch.testing.assert_close(feats[0][0].float(), want, rtol=1e-2, atol=1e-2)
+
+    def test_capture_is_independent_of_later_layer_overwrites(self):
+        """`H_all` is reused by every later layer, so captures must not alias it.
+
+        On a CPU device `.cpu()` is a no-op, which would silently return a view.
+        """
+        from warp_quant.streaming_moe import _capture_aux_features
+
+        torch.manual_seed(0)
+        for has_hc, hc, h_dim in ((False, 1, 8), (True, 4, 8)):
+            with self.subTest(has_hc=has_hc):
+                H_all = torch.randn(5, hc * h_dim, dtype=torch.bfloat16)
+                feats = _capture_aux_features(H_all, [5], hc, h_dim, has_hc)
+                before = feats[0].clone()
+                H_all.add_(1.0)  # stand in for the next layer writing its residual
+                self.assertTrue(torch.equal(feats[0], before))
+
+    def test_streaming_walks_run_without_autograd(self):
+        """The layer walk must stay under `no_grad`.
+
+        These run over every calibration token; retaining an autograd graph blows up
+        resident memory by ~100 GiB and gets the process OOM-killed at the PLE gather.
+        Guards against an insertion silently stealing the decorator.
+        """
+        from warp_quant import streaming_moe as sm
+
+        for name in ("_capture_aux_features", "_stream_forward_qwen4_exp_states"):
+            with self.subTest(fn=name):
+                self.assertTrue(
+                    hasattr(getattr(sm, name), "__wrapped__"),
+                    f"{name} lost its @torch.no_grad() decorator",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
