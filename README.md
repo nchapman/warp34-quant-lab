@@ -154,6 +154,16 @@ uv run --no-sync warp-quant quantize-dflash2 \
   --output-dir ./out/SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ
 ```
 
+For hyper-connected targets (`Qwen4-35B-A3B`, `Flash-Next`) the target features are the **mean of the 4 hyper-connection streams** of each completed block, matching how the drafters were trained. When the target stores a `Custom-LUT4` PLE bank, target states are captured by streaming the target layer-by-layer instead of loading it whole. `warp-quant probe-dflash2` scores the result against the BF16 drafter on identical features:
+
+```bash
+uv run --no-sync warp-quant probe-dflash2 \
+  --draft-model RadixArk/Qwen4-35B-A3B-Dflash2 \
+  --target-model ./out/Qwen4-35B-A3B-W4A16-HGPTQ \
+  --quant ./out/Qwen4-35B-A3B-Dflash2-W4A16-HGPTQ \
+  --probe data/probe-v4.jsonl --limit 128
+```
+
 ## Published Models
 
 All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](https://huggingface.co/nchapman), organized into curated collections:
@@ -161,7 +171,7 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 - **[Qwen Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-models-w4a16-hgptq-6b050569380158e23bc46085)** — core `0.8B`–`27B`, `35B-A3B`, and `Qwen3.8-Flash-Next` 4-bit checkpoints
 - **[Qwen Sub-3-Bit Models (W2.6A16-HGPTQ-RCO)](https://huggingface.co/collections/nchapman/qwen-sub-3-bit-models-w26a16-hgptq-rco-6b05056a986f3669623474ca)** — all 7 V2 strict `2/4/8`-bit RCO checkpoints
 - **[Qwen Fine-Tunes (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-fine-tunes-w4a16-hgptq-6b05056b6ec5bf4ecad11ac0)** — `Ornith-1.5`, `Apex-35B`, `Swift-1.5`, `Arete-27B`, `DaisyRose-27B`, `sabi-noema`
-- **[DFlash2 Drafters (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/dflash2-drafters-w4a16-hgptq-6b05056de9d3897cbc611241)** — 4-bit block-diffusion speculative drafters for `27B`, `Flash-Next`, `SenseNova-Loop-9B`, and `Ornith-1.5` (`9B` / `35B-A3B`)
+- **[DFlash2 Drafters (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/dflash2-drafters-w4a16-hgptq-6b05056de9d3897cbc611241)** — 4-bit block-diffusion speculative drafters for `27B`, `Flash-Next`, `Qwen4-35B-A3B`, `SenseNova-Loop-9B`, and `Ornith-1.5` (`9B` / `35B-A3B`)
 - **[Decision Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/decision-models-w4a16-hgptq-6b05056dfe6ebb9a6d419809)** — all 8 `vllm-sr/d3*` and 4 `fastino/GLiDE-*` classifiers ([receipts](results/decision-w4a16-hgptq/))
 - **[LoRA Adapters](https://huggingface.co/collections/nchapman/lora-adapters-6b05056ffc921b5ab472443b)** — hot-swappable BF16 adapters for `warp34` and `vLLM`
 
@@ -203,6 +213,7 @@ All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](h
 |---|---|---|---|---|
 | `DFlash2` drafter (`27B`) | [`Qwen3.8-27B-DFlash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen3.8-27B-DFlash2-W4A16-HGPTQ) | `3.58 GiB → 1.31 GiB` (`2.74×`) | $\tau$: `2.540 → 2.535` (`99.8%`), `Recall@16`: `53.88%` (`100.0%`) | [report](results/dense-w4a16-hgptq/dflash2-27b-TECHNICAL.md) |
 | `DFlash2` drafter (`Flash-Next`) | [`Qwen3.8-Flash-Next-DFlash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen3.8-Flash-Next-DFlash2-W4A16-HGPTQ) | `1.12 GiB → 0.52 GiB` (`2.17×`) | $\tau$: `2.760 → 2.752` (`99.7%`), `Recall@16`: `59.67% → 59.60%` | [report](results/dense-w4a16-hgptq/dflash2-flash-next-TECHNICAL.md) |
+| `DFlash2` drafter (`Qwen4-35B-A3B`) | [`Qwen4-35B-A3B-Dflash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen4-35B-A3B-Dflash2-W4A16-HGPTQ) | `0.74 GiB → 0.38 GiB` (`1.94×`) | Hidden cos `0.9884`, Top-1 `82.59%`, Top-16 recall `86.02%` | [report](results/qwen4-35b-a3b-dflash2-w4a16-hgptq/TECHNICAL.md) |
 | Image-gen (`Turbo`) | [`Qwen-Image-2.1-Turbo-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen-Image-2.1-Turbo-W4A16-HGPTQ) | `32.45 GiB → 9.82 GiB` (`3.31×`) | Velocity cos `0.9994` (`30.42 dB`), PSNR `25.46 dB` (`36.53 dB` TI2I) | [report](results/qwen-image-21-turbo-w4a16-hgptq/README.md) |
 | Image-gen (`Base`) | [`Qwen-Image-2.1-W4A16-HGPTQ`](https://huggingface.co/nchapman/Qwen-Image-2.1-W4A16-HGPTQ) | `32.45 GiB → 9.82 GiB` (`3.31×`) | Velocity cos `0.9991` (`28.85 dB`), PSNR `26.97 dB` (`36.61 dB` TI2I) | [report](results/qwen-image-21-w4a16-hgptq/README.md) |
 | `DFlash2` drafter (`SenseNova-Loop-9B`) | [`SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ`](https://huggingface.co/nchapman/SenseNova-Loop-9B-DFlash2-W4A16-HGPTQ) | `1.80 GiB → 0.69 GiB` (`2.60×`) | Hidden cos `0.9970`, Top-1 `94.87%`, Top-16 recall `94.77%` | [receipt](results/sensenova-loop-9b-w4a16-hgptq/dflash2_probe_receipt.json) |
@@ -248,7 +259,7 @@ Detailed methodology, ablations, bootstrap confidence intervals, and measured GP
 
 | Path | Role |
 |---|---|
-| `src/warp_quant/cli.py` | Unified `warp-quant` CLI (`list-models`, `build-vision-data`, `build-image-data`, `quantize`, `probe`, `rco`, `heretic-lora`, `eval`, `import-bonsai`, `quantize-dflash2`) |
+| `src/warp_quant/cli.py` | Unified `warp-quant` CLI (`list-models`, `build-vision-data`, `build-image-data`, `quantize`, `probe`, `rco`, `heretic-lora`, `eval`, `import-bonsai`, `quantize-dflash2`, `probe-dflash2`) |
 | `src/warp_quant/models.py` | Model registry (`MODELS`), pinned Hub revisions, and default quantization recipes |
 | `src/warp_quant/hadamard_gptq.py` | Dense `W4A16-HGPTQ` quantization, target regexes (`TEXT_TARGET_RE`, `MTP_TARGET_RE`, `VISION_*_RE`), Marlin alignment checks, and teacher-forced probing |
 | `src/warp_quant/streaming_moe.py` | Streaming layer-by-layer MoE quantization, 4-bit `Custom-LUT4` PLE, hot-expert routing profiler, and MoE RCO/QAT |

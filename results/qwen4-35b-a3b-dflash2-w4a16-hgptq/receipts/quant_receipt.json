@@ -1,0 +1,12 @@
+{
+  "draft_src": "/home/nchapman/.cache/huggingface/hub/models--RadixArk--Qwen4-35B-A3B-Dflash2/snapshots/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+  "target_src": "out/Qwen4-35B-A3B-W4A16-HGPTQ",
+  "output_dir": "/home/nchapman/Code/warp34-quant-lab/out/Qwen4-35B-A3B-Dflash2-W4A16-HGPTQ",
+  "packed_modules": 46,
+  "w4_modules": 45,
+  "fc_w8": true,
+  "group_size": 64,
+  "hadamard_block_size": 64,
+  "total_bytes": 408079584,
+  "total_gib": 0.3801
+}

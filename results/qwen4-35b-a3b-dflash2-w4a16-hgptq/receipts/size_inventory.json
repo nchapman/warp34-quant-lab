@@ -1,0 +1,34 @@
+{
+  "draft_base": "RadixArk/Qwen4-35B-A3B-Dflash2",
+  "draft_base_revision": "cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+  "target": "nchapman/Qwen4-35B-A3B-W4A16-HGPTQ",
+  "parameters": 395158784,
+  "size_mib": {
+    "bf16": 753.71,
+    "w4a16": 389.18
+  },
+  "size_ratio": 1.937,
+  "decoder_linears": {
+    "modules": 45,
+    "bf16_mib": 470.0,
+    "w4_mib": 124.84,
+    "ratio": 3.76
+  },
+  "fc": {
+    "shape": [
+      2048,
+      10240
+    ],
+    "bf16_mib": 40.0,
+    "w8_g64_mib": 20.63
+  },
+  "candidate_selector": {
+    "bf16_mib": 243.5,
+    "preserved_byte_identical": true
+  },
+  "per_draft_step_decoder_read_mib": {
+    "bf16": 510.0,
+    "w4a16": 145.47
+  },
+  "model_safetensors_sha256": "7be41f3dac6a33448b0d504dd03284512bb4c05cb414f19f5ba5b92190f12367"
+}

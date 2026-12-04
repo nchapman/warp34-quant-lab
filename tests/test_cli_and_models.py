@@ -475,6 +475,10 @@ def test_published_user_model_cards_have_frontmatter_and_technical_reports() -> 
             "results/dense-w4a16-hgptq/dflash2-flash-next-README.md",
             "results/dense-w4a16-hgptq/dflash2-flash-next-TECHNICAL.md",
         ),
+        (
+            "results/qwen4-35b-a3b-dflash2-w4a16-hgptq/README.md",
+            "results/qwen4-35b-a3b-dflash2-w4a16-hgptq/TECHNICAL.md",
+        ),
         ("results/decision-w4a16-hgptq/d3/README.md", "results/decision-w4a16-hgptq/d3/TECHNICAL.md"),
         (
             "results/decision-w4a16-hgptq/d3-ultra/README.md",
