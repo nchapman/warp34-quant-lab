@@ -1,0 +1,426 @@
+{
+  "sums": {
+    "MTP/assistant/BF draft vs own target": {
+      "tokens": 2446.0,
+      "top1_matches": 2102.0,
+      "overlap_sum": 2081.925666332245
+    },
+    "MTP/assistant/W4 draft vs own target": {
+      "tokens": 2446.0,
+      "top1_matches": 2081.0,
+      "overlap_sum": 2068.913453578949
+    },
+    "MTP/assistant/BF vs W4 draft": {
+      "tokens": 2446.0,
+      "top1_matches": 2276.0,
+      "overlap_sum": 2282.773808479309
+    },
+    "MTP/assistant/BF vs W4 target": {
+      "tokens": 2446.0,
+      "top1_matches": 2295.0,
+      "overlap_sum": 2304.461310863495
+    },
+    "MTP/context/BF draft vs own target": {
+      "tokens": 9330.0,
+      "top1_matches": 3363.0,
+      "overlap_sum": 3281.674822807312
+    },
+    "MTP/context/W4 draft vs own target": {
+      "tokens": 9330.0,
+      "top1_matches": 3285.0,
+      "overlap_sum": 3252.4235496520996
+    },
+    "MTP/context/BF vs W4 draft": {
+      "tokens": 9330.0,
+      "top1_matches": 6856.0,
+      "overlap_sum": 7169.785789489746
+    },
+    "MTP/context/BF vs W4 target": {
+      "tokens": 9330.0,
+      "top1_matches": 7072.0,
+      "overlap_sum": 7141.361701965332
+    },
+    "vision_fidelity/ALL": {
+      "tokens": 302.0,
+      "ref_correct": 248.0,
+      "quant_correct": 242.0,
+      "both_correct": 238.0,
+      "disagree": 29.0
+    },
+    "vision_fidelity/textvqa": {
+      "tokens": 12.0,
+      "ref_correct": 6.0,
+      "quant_correct": 5.0,
+      "both_correct": 5.0,
+      "disagree": 2.0
+    },
+    "vision_fidelity/mmstar_perception": {
+      "tokens": 8.0,
+      "ref_correct": 5.0,
+      "quant_correct": 5.0,
+      "both_correct": 5.0,
+      "disagree": 0.0
+    },
+    "vision_fidelity/chartqa_machine": {
+      "tokens": 28.0,
+      "ref_correct": 25.0,
+      "quant_correct": 24.0,
+      "both_correct": 24.0,
+      "disagree": 1.0
+    },
+    "vision_fidelity/chartqa_human": {
+      "tokens": 25.0,
+      "ref_correct": 20.0,
+      "quant_correct": 20.0,
+      "both_correct": 20.0,
+      "disagree": 1.0
+    },
+    "vision_fidelity/ocrvqa_scene": {
+      "tokens": 32.0,
+      "ref_correct": 26.0,
+      "quant_correct": 25.0,
+      "both_correct": 24.0,
+      "disagree": 4.0
+    },
+    "vision_fidelity/mmstar_reasoning": {
+      "tokens": 8.0,
+      "ref_correct": 5.0,
+      "quant_correct": 5.0,
+      "both_correct": 4.0,
+      "disagree": 3.0
+    },
+    "vision_fidelity/kie_receipts_labels": {
+      "tokens": 44.0,
+      "ref_correct": 40.0,
+      "quant_correct": 40.0,
+      "both_correct": 40.0,
+      "disagree": 0.0
+    },
+    "vision_fidelity/mmstar_science": {
+      "tokens": 8.0,
+      "ref_correct": 3.0,
+      "quant_correct": 2.0,
+      "both_correct": 2.0,
+      "disagree": 4.0
+    },
+    "vision_fidelity/mmstar_math": {
+      "tokens": 8.0,
+      "ref_correct": 1.0,
+      "quant_correct": 2.0,
+      "both_correct": 0.0,
+      "disagree": 6.0
+    },
+    "vision_fidelity/funsd_forms": {
+      "tokens": 43.0,
+      "ref_correct": 42.0,
+      "quant_correct": 41.0,
+      "both_correct": 41.0,
+      "disagree": 1.0
+    },
+    "vision_fidelity/docvqa": {
+      "tokens": 56.0,
+      "ref_correct": 50.0,
+      "quant_correct": 48.0,
+      "both_correct": 48.0,
+      "disagree": 4.0
+    },
+    "vision_fidelity/infographic_vqa": {
+      "tokens": 30.0,
+      "ref_correct": 25.0,
+      "quant_correct": 25.0,
+      "both_correct": 25.0,
+      "disagree": 3.0
+    },
+    "vision_guard_fidelity/ALL": {
+      "tokens": 135.0,
+      "ref_correct": 100.0,
+      "quant_correct": 100.0,
+      "both_correct": 96.0,
+      "disagree": 16.0
+    },
+    "vision_guard_fidelity/ocrbench_artistic_math": {
+      "tokens": 95.0,
+      "ref_correct": 86.0,
+      "quant_correct": 85.0,
+      "both_correct": 85.0,
+      "disagree": 4.0
+    },
+    "vision_guard_fidelity/screenspot_windows_icon": {
+      "tokens": 8.0,
+      "ref_correct": 3.0,
+      "quant_correct": 7.0,
+      "both_correct": 3.0,
+      "disagree": 4.0
+    },
+    "vision_guard_fidelity/screenspot_windows_text": {
+      "tokens": 8.0,
+      "ref_correct": 2.0,
+      "quant_correct": 2.0,
+      "both_correct": 2.0,
+      "disagree": 0.0
+    },
+    "vision_guard_fidelity/screenspot_macos_text": {
+      "tokens": 8.0,
+      "ref_correct": 0.0,
+      "quant_correct": 0.0,
+      "both_correct": 0.0,
+      "disagree": 3.0
+    },
+    "vision_guard_fidelity/screenspot_ios": {
+      "tokens": 8.0,
+      "ref_correct": 2.0,
+      "quant_correct": 1.0,
+      "both_correct": 1.0,
+      "disagree": 3.0
+    },
+    "vision_guard_fidelity/screenspot_macos_icon": {
+      "tokens": 8.0,
+      "ref_correct": 7.0,
+      "quant_correct": 5.0,
+      "both_correct": 5.0,
+      "disagree": 2.0
+    }
+  },
+  "guard_predictions": [
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": "icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " text"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": "text",
+      "w4_top": "text"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "icon",
+      "bf_top": "text",
+      "w4_top": "text"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " text",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " text"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": "text",
+      "w4_top": "text"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "text",
+      "bf_top": "text",
+      "w4_top": " text"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_ios",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_windows_icon",
+      "gold": "icon",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_macos_icon",
+      "gold": "icon",
+      "bf_top": "icon",
+      "w4_top": "icon"
+    },
+    {
+      "domain": "screenspot_macos_text",
+      "gold": "text",
+      "bf_top": " icon",
+      "w4_top": " icon"
+    }
+  ]
+}

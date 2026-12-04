@@ -1,0 +1,68 @@
+{
+  "attn_hc": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "attn_injection": {
+    "equal": false,
+    "rel": 0.005730384029448032,
+    "max": 0.00390625,
+    "unequal": 0.2935791015625
+  },
+  "linear_attn": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "post_attn": {
+    "equal": false,
+    "rel": 0.00674229534342885,
+    "max": 0.015625,
+    "unequal": 0.06785017251968384
+  },
+  "mlp_hc": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "mlp": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "router_logits": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "router_selected": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "shared_mlp": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "moe_fixed_routes": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  },
+  "ple_gather": {
+    "equal": true,
+    "rel": 0.0,
+    "max": 0.0,
+    "unequal": 0.0
+  }
+}

@@ -19,6 +19,8 @@ The streaming pipeline used `data/calib-cascade-v1.jsonl` (999 samples, 4,096-to
 
 The main text perplexity shift is small, but it hides larger distribution shifts (e.g. mean KL of 0.829 on `conversational_agent`). Vision guard and end-to-end MTP are weaker than isolated component tests. MTP compares the draft branch on reference versus quantized trunk states with a common BF16 output head; top-1 agreement is **not** a speculative-decoding acceptance rate. These are streaming probe results, not generation benchmarks or a vLLM loading test. [Full metrics, including domain breakdowns](probe_results.json).
 
+For role-separated text fidelity, BF16 parity controls, MTP draft-versus-target measurements and decoded vision guard checks, see the [follow-up investigation](diagnostics/FINDINGS.md). These measurements use the same weights and do not replace the original all-token receipts.
+
 ## Reproduce
 
 Run `mise run setup` and `mise run setup-kernels` first. Materialize the vision datasets with `mise run build-vision-data` if needed. The native encoder requires the registered `qwen4-35b` key; the exported root processor also requires `trust_remote_code=True`.

@@ -1,0 +1,140 @@
+{
+  "conversational_agent/system": {
+    "ppl": 312.2017091890721,
+    "top1_gold": 0.23958333333333334,
+    "entropy": 2.6215227603912354,
+    "frequent_predictions": [
+      [
+        "<|endoftext|>",
+        168
+      ],
+      [
+        ":",
+        60
+      ],
+      [
+        "\n",
+        26
+      ],
+      [
+        ".",
+        25
+      ]
+    ]
+  },
+  "conversational_agent/user": {
+    "ppl": 318.6896440010123,
+    "top1_gold": 0.22916666666666666,
+    "entropy": 2.838146273295085,
+    "frequent_predictions": [
+      [
+        "<|endoftext|>",
+        172
+      ],
+      [
+        ":",
+        63
+      ],
+      [
+        "\n",
+        32
+      ],
+      [
+        ".",
+        29
+      ]
+    ]
+  },
+  "conversational_agent/assistant": {
+    "ppl": 4.980159631975552,
+    "top1_gold": 0.6166666666666667,
+    "entropy": 1.234691749016444,
+    "frequent_predictions": [
+      [
+        "  \n",
+        75
+      ],
+      [
+        ":",
+        39
+      ],
+      [
+        "**",
+        32
+      ],
+      [
+        "-",
+        29
+      ]
+    ]
+  },
+  "swe/system": {
+    "ppl": 76.79185003546336,
+    "top1_gold": 0.334375,
+    "entropy": 3.038767417271932,
+    "frequent_predictions": [
+      [
+        " the",
+        57
+      ],
+      [
+        ".",
+        54
+      ],
+      [
+        ",",
+        48
+      ],
+      [
+        "<|endoftext|>",
+        43
+      ]
+    ]
+  },
+  "swe/user": {
+    "ppl": 60.194829320186024,
+    "top1_gold": 0.371875,
+    "entropy": 2.6901075998942057,
+    "frequent_predictions": [
+      [
+        "<|endoftext|>",
+        61
+      ],
+      [
+        ",",
+        58
+      ],
+      [
+        ".",
+        56
+      ],
+      [
+        " the",
+        54
+      ]
+    ]
+  },
+  "swe/assistant": {
+    "ppl": 1.8060753761369228,
+    "top1_gold": 0.8416666666666667,
+    "entropy": 0.2917515352368355,
+    "frequent_predictions": [
+      [
+        ",",
+        37
+      ],
+      [
+        "\n",
+        37
+      ],
+      [
+        " the",
+        35
+      ],
+      [
+        ".",
+        30
+      ]
+    ]
+  }
+}
