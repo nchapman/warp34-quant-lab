@@ -168,7 +168,7 @@ uv run --no-sync warp-quant probe-dflash2 \
 
 All pre-quantized checkpoints are published on Hugging Face under [`nchapman`](https://huggingface.co/nchapman), organized into curated collections:
 
-- **[Qwen Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-models-w4a16-hgptq-6b050569380158e23bc46085)** — core `0.8B`–`27B`, `35B-A3B`, and `Qwen3.8-Flash-Next` 4-bit checkpoints
+- **[Qwen Models (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-models-w4a16-hgptq-6b050569380158e23bc46085)** — core `0.8B`–`27B`, `35B-A3B`, `Qwen3.8-Flash-Next`, and `Qwen4-35B-A3B` 4-bit checkpoints
 - **[Qwen Sub-3-Bit Models (W2.6A16-HGPTQ-RCO)](https://huggingface.co/collections/nchapman/qwen-sub-3-bit-models-w26a16-hgptq-rco-6b05056a986f3669623474ca)** — all 7 V2 strict `2/4/8`-bit RCO checkpoints
 - **[Qwen Fine-Tunes (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/qwen-fine-tunes-w4a16-hgptq-6b05056b6ec5bf4ecad11ac0)** — `Ornith-1.5`, `Apex-35B`, `Swift-1.5`, `Arete-27B`, `DaisyRose-27B`, `sabi-noema`
 - **[DFlash2 Drafters (W4A16-HGPTQ)](https://huggingface.co/collections/nchapman/dflash2-drafters-w4a16-hgptq-6b05056de9d3897cbc611241)** — 4-bit block-diffusion speculative drafters for `27B`, `Flash-Next`, `Qwen4-35B-A3B`, `SenseNova-Loop-9B`, and `Ornith-1.5` (`9B` / `35B-A3B`)
