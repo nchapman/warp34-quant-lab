@@ -10,7 +10,6 @@ tags:
 - w4a16
 - moe
 - compressed-tensors
-- vllm
 - warp34
 ---
 
@@ -26,11 +25,7 @@ Built and optimized for [**warp34**](https://github.com/nchapman/warp34) (1× 24
 warp34 serve nchapman/Qwen4-35B-A3B-W4A16-HGPTQ
 ```
 
-Also runs in **vLLM** (`0.34+`):
-
-```bash
-vllm serve nchapman/Qwen4-35B-A3B-W4A16-HGPTQ --trust-remote-code
-```
+> **Note:** vLLM is not yet supported for this checkpoint. Use `warp34` or Hugging Face `transformers` for now.
 
 ## About this quant
 
